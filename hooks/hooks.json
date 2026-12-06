@@ -1,0 +1,4 @@
+{
+  "description": "Tras editar tests Java, preferir FastTest (java -jar) en lugar de mvn test",
+  "hooks": {}
+}

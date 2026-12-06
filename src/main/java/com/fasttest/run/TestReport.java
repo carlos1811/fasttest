@@ -1,0 +1,30 @@
+package com.fasttest.run;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public final class TestReport {
+    public boolean ok;
+    public String target;
+    public String className;
+    public String method;
+    public Integer testsFound;
+    public Integer testsSucceeded;
+    public Integer testsFailed;
+    public Integer testsSkipped;
+    public long durationMs;
+    public long compileMs;
+    public List<String> compiledFiles = new ArrayList<>();
+    public List<Failure> failures = new ArrayList<>();
+    public String rawSummary;
+
+    public static final class Failure {
+        public String displayName;
+        public String message;
+
+        public Failure(String displayName, String message) {
+            this.displayName = displayName;
+            this.message = message;
+        }
+    }
+}
