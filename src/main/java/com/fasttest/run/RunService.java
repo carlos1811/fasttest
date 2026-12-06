@@ -60,16 +60,57 @@ public final class RunService {
             className = target.trim();
         }
 
+        ensureTestPresent(state, className);
+
         // JDK del proyecto (.fasttest/project.json de init), no el JAVA_HOME de Claude
         Path javaHome = resolveProjectJavaHome(state);
         String javaVersion = PathsUtil.readJavaVersion(javaHome);
 
         long t0 = System.currentTimeMillis();
         CompileService.CompileResult cre =
-                CompileService.compileDirty(state, javaHome, remainingMs(deadline));
+                CompileService.compileDirty(state, javaHome, remainingMs(deadline), className);
         long compileMs = System.currentTimeMillis() - t0;
 
-        ensureTestPresent(state, className);
+        List<String> warnings = new ArrayList<>();
+        if (cre.wipedStaleBytecode()) {
+            warnings.add("wiped stale bytecode (class major != project JDK); recompiled");
+        }
+        String envHome = System.getenv("JAVA_HOME");
+        if (envHome != null && !envHome.isBlank()
+                && !PathsUtil.pathForTools(javaHome).equalsIgnoreCase(PathsUtil.pathForTools(Path.of(envHome)))) {
+            warnings.add("ignoring env JAVA_HOME=" + envHome + "; using project JDK from init");
+        }
+
+        if (!cre.ok()) {
+            TestReport report = new TestReport();
+            report.engine = Authorship.displayName(runCount);
+            report.ok = false;
+            report.target = target;
+            report.className = className;
+            report.method = method;
+            report.testsFound = 0;
+            report.testsSucceeded = 0;
+            report.testsFailed = 1;
+            report.testsSkipped = 0;
+            report.durationMs = compileMs;
+            report.compileMs = compileMs;
+            report.compileSkipped = false;
+            report.javaHome = PathsUtil.pathForTools(javaHome);
+            report.javaVersion = javaVersion;
+            report.compiledFiles = cre.compiled();
+            String compileMsg = OutputSanitizer.cleanSummary(cre.error(), false);
+            if (compileMsg == null || compileMsg.isBlank()) {
+                compileMsg = OutputSanitizer.truncate(cre.error(), 900);
+            }
+            report.failures = List.of(new TestReport.Failure("compile", compileMsg));
+            report.rawSummary = compileMsg;
+            report.warning = warnings.isEmpty() ? null : String.join("; ", warnings);
+            return report;
+        }
+
+        if (cre.skipped()) {
+            warnings.add("compile_skipped: bytecode up-to-date (compiled_files empty is normal)");
+        }
 
         String cp = ClasspathService.buildRuntimeClasspath(state);
         String java = PathsUtil.tool(javaHome, "java");
@@ -126,19 +167,6 @@ public final class RunService {
         report.compiledFiles = cre.compiled();
         report.failures = parsed.failures;
         report.rawSummary = OutputSanitizer.cleanSummary(r.combined(), report.ok);
-
-        List<String> warnings = new ArrayList<>();
-        if (cre.wipedStaleBytecode()) {
-            warnings.add("wiped stale bytecode (class major != project JDK); recompiled");
-        }
-        if (cre.skipped()) {
-            warnings.add("compile_skipped: bytecode up-to-date (compiled_files empty is normal)");
-        }
-        String envHome = System.getenv("JAVA_HOME");
-        if (envHome != null && !envHome.isBlank()
-                && !PathsUtil.pathForTools(javaHome).equalsIgnoreCase(PathsUtil.pathForTools(Path.of(envHome)))) {
-            warnings.add("ignoring env JAVA_HOME=" + envHome + "; using project JDK from init");
-        }
         report.warning = warnings.isEmpty() ? null : String.join("; ", warnings);
         return report;
     }

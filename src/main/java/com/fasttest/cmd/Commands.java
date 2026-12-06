@@ -60,6 +60,11 @@ public final class Commands {
         System.out.println("ok: classpath cacheado en " + s.cacheDir());
         System.out.println("  java: " + s.javaHome());
         System.out.println("  java_version: " + PathsUtil.readJavaVersion(s.javaHome()));
+        if (s.javaRelease() != null) {
+            System.out.println("  java_release: " + s.javaRelease() + " (--release en javac)");
+        } else {
+            System.out.println("  java_release: (no detectado en pom; javac sin --release)");
+        }
         System.out.println("  entries classpath: " + s.classpathEntries());
         System.out.println("  nota: init usa Maven una vez; el ciclo run ya no");
         return 0;
@@ -110,6 +115,8 @@ public final class Commands {
         if (initialized) {
             ProjectState s = ProjectState.load(root);
             st.put("pom_hash", s.pomHash);
+            st.put("java_home", s.javaHome);
+            st.put("java_release", s.javaRelease);
             try {
                 int n = ProjectState.splitClasspath(Files.readString(Path.of(s.classpathFile))).size();
                 st.put("classpath_entries", n);
@@ -125,6 +132,9 @@ public final class Commands {
             if (st.containsKey("classpath_entries")) {
                 System.out.println("classpath_entries: " + st.get("classpath_entries"));
             }
+            if (st.containsKey("java_release")) {
+                System.out.println("java_release: " + st.get("java_release"));
+            }
             if (st.containsKey("pom_hash")) {
                 System.out.println("pom_hash: " + st.get("pom_hash"));
             }
@@ -137,7 +147,7 @@ public final class Commands {
                 FastTest 0.1.4 — tests Java/JUnit sin Maven en el ciclo
 
                 Timeout: run corta a los 4m 30s.
-                JDK: el de init; invalida .class de otro major (p.ej. 25 vs 21).
+                JDK: el de init; javac usa --release del pom; invalida .class de otro major.
 
                 Uso:
                   fasttest init [--project ruta]
@@ -149,7 +159,7 @@ public final class Commands {
                   fasttest run com.example.UserServiceTest --json
                   fasttest run UserServiceTest#shouldFind --json
 
-                Tip: alinea JAVA_HOME con el JDK de `mvn test` (p.ej. 21/25).
+                Tip: si javac falla, --json sigue devolviendo ok=false + failures[compile].
                 """.replace("FastTest", Authorship.productName()));
     }
 }

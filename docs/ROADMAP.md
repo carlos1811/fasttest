@@ -7,6 +7,8 @@
 - [x] CLI Java: `init` / `run` / `status`
 - [x] Classpath cacheado (Maven solo en init)
 - [x] Compilación incremental simple (`javac`)
+- [x] `javac --release` desde el pom (+ recompile del test pedido si main dirty)
+- [x] Fallos de `javac` en el mismo JSON (`failures[compile]`)
 - [x] JUnit Platform Console
 - [x] Salida `--json`
 - [x] Scripts `.cmd` / `.ps1` (sin `.exe`)

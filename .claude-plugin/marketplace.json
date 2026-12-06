@@ -1,0 +1,13 @@
+{
+  "name": "fasttest-local",
+  "owner": {
+    "name": "Carlos Rey Silva"
+  },
+  "plugins": [
+    {
+      "name": "fasttest",
+      "source": "./",
+      "description": "Ejecuta tests Java/JUnit sin Maven en el ciclo (java -jar). Salida JSON corta para Claude Code."
+    }
+  ]
+}

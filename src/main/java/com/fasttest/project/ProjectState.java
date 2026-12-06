@@ -19,6 +19,8 @@ public final class ProjectState {
 
     public String projectRoot;
     public String javaHome;
+    /** Feature release del pom (p.ej. 21) para pasar `--release` a javac. Puede ser null en caches viejas. */
+    public Integer javaRelease;
     public String pomHash;
     public String classpathFile;
     public String consoleJar;
@@ -60,10 +62,12 @@ public final class ProjectState {
             Path javaHome,
             String pomHash,
             Path classpathFile,
-            Path consoleJar) {
+            Path consoleJar,
+            Integer javaRelease) {
         ProjectState s = new ProjectState();
         s.projectRoot = PathsUtil.pathForTools(project);
         s.javaHome = PathsUtil.pathForTools(javaHome);
+        s.javaRelease = javaRelease;
         s.pomHash = pomHash;
         s.classpathFile = PathsUtil.pathForTools(classpathFile);
         s.consoleJar = PathsUtil.pathForTools(consoleJar);

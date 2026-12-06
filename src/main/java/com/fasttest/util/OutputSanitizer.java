@@ -58,8 +58,13 @@ public final class OutputSanitizer {
                     || low.contains("class file version")
                     || low.contains("unsupportedclassversion")
                     || low.contains("compiled by a more recent")
+                    || low.contains("cannot find symbol")
+                    || low.contains("javac (")
+                    || low.contains(".java:")
                     || low.startsWith("expected")
                     || low.startsWith("but was")
+                    || low.startsWith("symbol:")
+                    || low.startsWith("location:")
                     || low.startsWith("at ")) {
                 failLines.add(t);
             }
