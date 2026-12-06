@@ -1,5 +1,7 @@
 # FastTest + Claude Code
 
+**Autor: Carlos Rey Silva — 2026**
+
 ## Objetivo
 
 Que Claude, al crear o modificar un test, lo ejecute **sin** `mvn test` y reciba un resultado corto.

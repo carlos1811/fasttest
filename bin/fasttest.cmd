@@ -3,7 +3,7 @@ setlocal
 REM FastTest launcher (Windows) — sin .exe propio; usa java -jar
 set "SCRIPT_DIR=%~dp0"
 set "ROOT=%SCRIPT_DIR%.."
-set "JAR=%ROOT%\target\fasttest-0.1.0.jar"
+set "JAR=%ROOT%\target\fasttest-0.1.4.jar"
 
 if not exist "%JAR%" (
   echo error: no existe %JAR%

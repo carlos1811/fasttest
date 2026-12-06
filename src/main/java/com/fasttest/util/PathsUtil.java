@@ -55,7 +55,6 @@ public final class PathsUtil {
             candidates.add(Path.of(env));
         }
         String[] hints = {
-            "C:\\Program Files\\Java\\jdk-17.0.5",
             "C:\\Program Files\\Java\\jdk-21",
             "C:\\Program Files\\Java\\jdk-25",
             "C:\\Program Files\\Eclipse Adoptium",
@@ -92,10 +91,17 @@ public final class PathsUtil {
         if (hasJdk(home)) {
             return home.toAbsolutePath().normalize();
         }
-        throw new FtException("no se encontró un JDK con javac; define JAVA_HOME a un JDK 17+");
+        throw new FtException("no se encontró un JDK con javac; define JAVA_HOME a un JDK 21+");
     }
 
     private static boolean hasJdk(Path home) {
+        return isUsableJdk(home);
+    }
+
+    public static boolean isUsableJdk(Path home) {
+        if (home == null) {
+            return false;
+        }
         return Files.isRegularFile(home.resolve("bin").resolve(isWindows() ? "javac.exe" : "javac"))
                 && Files.isRegularFile(home.resolve("bin").resolve(isWindows() ? "java.exe" : "java"));
     }
@@ -141,5 +147,23 @@ public final class PathsUtil {
 
     public static String toUnix(Path p) {
         return pathForTools(p).replace('\\', '/');
+    }
+
+    public static String readJavaVersion(Path javaHome) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder(tool(javaHome, "java"), "-version");
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            p.waitFor();
+            for (String line : out.split("\\R")) {
+                String t = line.trim();
+                if (!t.isEmpty()) {
+                    return t;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return System.getProperty("java.version", "unknown");
     }
 }

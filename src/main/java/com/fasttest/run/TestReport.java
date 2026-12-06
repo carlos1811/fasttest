@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class TestReport {
+    public String engine;
     public boolean ok;
     public String target;
     public String className;
@@ -14,9 +15,13 @@ public final class TestReport {
     public Integer testsSkipped;
     public long durationMs;
     public long compileMs;
+    public boolean compileSkipped;
+    public String javaHome;
+    public String javaVersion;
     public List<String> compiledFiles = new ArrayList<>();
     public List<Failure> failures = new ArrayList<>();
     public String rawSummary;
+    public String warning;
 
     public static final class Failure {
         public String displayName;

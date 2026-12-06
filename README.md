@@ -1,6 +1,10 @@
 # FastTest
 
+**Autor: Carlos Rey Silva — 2026**
+
 Motor de ejecución rápida de tests **Java / JUnit 5–6**, pensado para **Claude Code**.
+
+Proyecto original de Carlos Rey Silva. Si reutilizas o copias este trabajo, mantén la atribución al autor.
 
 Objetivo del ciclo *crear/cambiar un test → ver si pasa*:
 
@@ -12,7 +16,7 @@ Objetivo del ciclo *crear/cambiar un test → ver si pasa*:
 
 | Requisito | Para qué |
 |-----------|----------|
-| **JDK 17+** (`JAVA_HOME`) | `javac` + `java` |
+| **JDK 21+** (`JAVA_HOME`) | `javac` + `java` |
 | **Maven** | Solo `fasttest init` (classpath) |
 | Proyecto Java con `pom.xml` y JUnit | El proyecto bajo prueba |
 
@@ -36,7 +40,7 @@ Añade `bin` al PATH, o llama el script con ruta completa:
 Equivalente sin script:
 
 ```powershell
-java -jar target\fasttest-0.1.0.jar run com.ejemplo.MiTest --json
+java -jar target\fasttest-0.1.4.jar run com.ejemplo.MiTest --json
 ```
 
 ## Comandos
@@ -92,7 +96,14 @@ mvn -q package
 - [Uso con Claude Code](docs/CLAUDE-CODE.md)
 - [Roadmap](docs/ROADMAP.md)
 
-## Alcance MVP (0.1.0)
+## Notas 0.1.1
+
+- `raw_summary` corto, sin ANSI ni avisos `stty` / deprecated.
+- `compile_skipped` + aviso si `compiled_files` va vacío (bytecode al día).
+- `java_home` / `java_version` en el JSON (alinea con Maven para Mockito/JDK 25).
+- `init` sigue usando Maven **una vez**; el ciclo `run` no.
+
+## Alcance MVP (0.1.x)
 
 Incluido:
 
@@ -112,6 +123,8 @@ Fuera de este MVP:
 
 FastTest **no** sustituye Maven del todo. Maven sigue para dependencias, plugins y builds completos. FastTest ocupa el hueco de `mvn test` cuando Claude itera sobre un test concreto.
 
-## Licencia
+## Autor
 
-MIT
+**Carlos Rey Silva** · 2026
+
+FastTest es un desarrollo original. Se agradece conservar esta atribución.

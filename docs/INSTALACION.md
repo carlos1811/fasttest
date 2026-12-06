@@ -1,8 +1,10 @@
 # Instalación de FastTest
 
+**Autor: Carlos Rey Silva — 2026**
+
 ## 1. Requisitos previos
 
-1. **JDK 17 o superior**  
+1. **JDK 21 o superior**  
    - Comprueba: `java -version` y `javac -version`  
    - Recomendado: variable de entorno `JAVA_HOME` apuntando al JDK (no solo al JRE).
 
@@ -79,7 +81,7 @@ Copia o clona el repo y ejecuta `mvn package`.
 
 | Síntoma | Qué hacer |
 |---------|-----------|
-| `no se encontró un JDK con javac` | Define `JAVA_HOME` a un JDK 17+ |
+| `no se encontró un JDK con javac` | Define `JAVA_HOME` a un JDK 21+ |
 | `no se encontró Maven` | Instala Maven o define `MAVEN_HOME` |
 | `pom.xml cambió` | `fasttest init` de nuevo |
 | Antivirus | No hay `.exe` propio; `java -jar` y scripts `.cmd`/`.ps1` |

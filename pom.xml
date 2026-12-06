@@ -6,11 +6,11 @@
 
   <groupId>com.fasttest</groupId>
   <artifactId>fasttest</artifactId>
-  <version>0.1.0</version>
+  <version>0.1.4</version>
   <description>FastTest — ejecución rápida de tests Java/JUnit sin Maven en el ciclo (para Claude Code)</description>
 
   <properties>
-    <maven.compiler.release>17</maven.compiler.release>
+    <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>5.11.4</junit.version>
   </properties>
@@ -44,7 +44,12 @@
           <archive>
             <manifest>
               <mainClass>com.fasttest.FastTestMain</mainClass>
+              <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
             </manifest>
+            <manifestEntries>
+              <Implementation-Vendor>Carlos Rey Silva</Implementation-Vendor>
+              <Built-By>Carlos Rey Silva 2026</Built-By>
+            </manifestEntries>
           </archive>
         </configuration>
       </plugin>

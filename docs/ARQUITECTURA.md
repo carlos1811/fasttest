@@ -1,4 +1,6 @@
-# Arquitectura (MVP 0.1.0)
+# Arquitectura (MVP 0.1.x)
+
+**Autor: Carlos Rey Silva — 2026**
 
 ## Visión
 
@@ -6,7 +8,7 @@
 Claude Code
     │  fasttest run MiTest --json
     ▼
-fasttest.jar  (Java 17)
+fasttest.jar  (Java 21)
     ├─ lee .fasttest/project.json
     ├─ compila fuentes sucias con javac
     ├─ lanza JUnit Platform Console

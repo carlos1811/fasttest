@@ -5,33 +5,26 @@ description: Ejecutar tests Java con FastTest (java -jar) en lugar de Maven. Usa
 
 # FastTest — tests Java sin Maven
 
+Autor: **Carlos Rey Silva** (2026).
+
 Cuando crees o modifiques un test JUnit y debas comprobar si pasa:
 
 1. Si el proyecto no está inicializado: `fasttest init` (una vez; usa Maven solo aquí).
-2. Ejecuta **solo el test** afectado:
+2. FastTest usa el JDK de `fasttest init` (`.fasttest/project.json`), no el `JAVA_HOME` de Claude.
+3. Un `run` se corta solo a los **4m 30s** (compilar + tests).
+4. Si hay `.class` de otro JDK (p.ej. 25 en un proyecto 21), FastTest los borra y recompila.
+5. Ejecuta **solo el test** afectado:
 
 ```powershell
 fasttest run NombreCompletoDelTest --json
 ```
 
-o método:
-
-```powershell
-fasttest run NombreCompletoDelTest#nombreMetodo --json
-```
-
-Si `fasttest` no está en PATH:
-
-```powershell
-java -jar <ruta>\fasttest\target\fasttest-0.1.0.jar run NombreCompletoDelTest --json
-```
-
-3. Lee el JSON: `ok`, `failures[].message`, `raw_summary`.
-4. Corrige el código o el test y vuelve a lanzar FastTest.
-5. **No** uses `mvn test` / `mvn clean test` para este ciclo (logs enormes y más lento).
+6. Lee el JSON: si `ok=false`, mira siempre `failures[]` (no solo contadores).
+7. Corrige y vuelve a lanzar FastTest.
+8. **No** uses `mvn test` para este ciclo.
 
 ## Cuándo sí usar Maven
 
 - Cambió `pom.xml` → `fasttest init` de nuevo.
-- Codegen / OpenAPI / plugins que FastTest no cubre.
-- Build completo del artefacto.
+- Codegen / OpenAPI / plugins.
+- Build completo.

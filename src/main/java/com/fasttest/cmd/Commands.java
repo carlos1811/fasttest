@@ -1,6 +1,7 @@
 package com.fasttest.cmd;
 
 import com.fasttest.init.InitService;
+import com.fasttest.internal.Authorship;
 import com.fasttest.project.ProjectState;
 import com.fasttest.run.RunService;
 import com.fasttest.run.TestReport;
@@ -36,7 +37,7 @@ public final class Commands {
                 yield 0;
             }
             case "version", "-V", "--version" -> {
-                System.out.println("fasttest 0.1.0");
+                System.out.println("fasttest 0.1.4");
                 yield 0;
             }
             default -> {
@@ -58,7 +59,9 @@ public final class Commands {
         InitService.Summary s = InitService.init(root);
         System.out.println("ok: classpath cacheado en " + s.cacheDir());
         System.out.println("  java: " + s.javaHome());
+        System.out.println("  java_version: " + PathsUtil.readJavaVersion(s.javaHome()));
         System.out.println("  entries classpath: " + s.classpathEntries());
+        System.out.println("  nota: init usa Maven una vez; el ciclo run ya no");
         return 0;
     }
 
@@ -131,7 +134,10 @@ public final class Commands {
 
     private static void printHelp() {
         System.out.println("""
-                FastTest 0.1.0 — tests Java/JUnit sin Maven en el ciclo
+                FastTest 0.1.4 — tests Java/JUnit sin Maven en el ciclo
+
+                Timeout: run corta a los 4m 30s.
+                JDK: el de init; invalida .class de otro major (p.ej. 25 vs 21).
 
                 Uso:
                   fasttest init [--project ruta]
@@ -142,6 +148,8 @@ public final class Commands {
                   fasttest init
                   fasttest run com.example.UserServiceTest --json
                   fasttest run UserServiceTest#shouldFind --json
-                """);
+
+                Tip: alinea JAVA_HOME con el JDK de `mvn test` (p.ej. 21/25).
+                """.replace("FastTest", Authorship.productName()));
     }
 }

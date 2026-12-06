@@ -1,6 +1,8 @@
 # Roadmap
 
-## 0.1.0 — MVP (actual)
+**Autor: Carlos Rey Silva — 2026**
+
+## 0.1.x — MVP (actual)
 
 - [x] CLI Java: `init` / `run` / `status`
 - [x] Classpath cacheado (Maven solo en init)
