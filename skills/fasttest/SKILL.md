@@ -1,33 +1,49 @@
 ---
 name: fasttest
-description: Ejecutar tests Java con FastTest (java -jar) en lugar de Maven. Usar cuando haya que comprobar un test JUnit recién creado o modificado.
+description: Ejecuta tests Java/JUnit de proyectos Maven en segundos (javac incremental + JUnit, sin Maven en el ciclo). Úsalo siempre que haya que ejecutar, lanzar o comprobar tests Java (una clase, un método, un paquete o los afectados por tus cambios) en lugar de mvn test, ./mvnw test o mvn -Dtest=... Run Java/JUnit tests fast instead of mvn test.
+allowed-tools: Bash(java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" *), Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/fasttest.sh" *)
 ---
 
-# FastTest — tests Java sin Maven
+# FastTest: tests Java sin Maven en el ciclo
 
-Autor: **Carlos Rey Silva** (2026).
+## Comando
 
-Cuando crees o modifiques un test JUnit y debas comprobar si pasa:
+El JAR viene dentro del plugin. Úsalo **siempre** con esta forma exacta (ruta entre comillas, sin `cd` previo):
 
-1. Si el proyecto no está inicializado: `fasttest init` (una vez; usa Maven solo aquí).
-   Reutiliza el `.m2` del usuario; solo `--isolated-m2` si ese repo falla.
-2. FastTest usa el JDK de `fasttest init` (`.fasttest/project.json`), no el `JAVA_HOME` de Claude.
-3. `javac` recibe `--release` del `pom.xml` (guardado en init).
-4. Un `run` se corta solo a los **4m 30s** (compilar + tests).
-5. Si hay `.class` de otro JDK (p.ej. 21 en un proyecto 25), FastTest los borra y recompila.
-6. Si el main cambió, recompila también el test pedido aunque no se haya tocado.
-7. Ejecuta **solo el test** afectado:
-
-```powershell
-fasttest run NombreCompletoDelTest --json
+```bash
+java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" run <objetivo>... --project "<raíz Maven absoluta>" --json
 ```
 
-8. Lee el JSON: si `ok=false`, mira siempre `failures[]` (incluye fallos de `javac` con `displayName=compile`).
-9. Corrige y vuelve a lanzar FastTest.
-10. **No** uses `mvn test` para este ciclo.
+- **No** escribas `fasttest` a secas ni hagas `cd` al proyecto: pasa siempre `--project` con la ruta absoluta del directorio que tiene el `pom.xml` (en multi-módulo, el módulo con los tests).
+- Objetivos (varios en el mismo `run`, una sola JVM): `com.x.FooTest`, `FooTest` (nombre simple), `FooTest#metodo`, `"com.x.billing.*"` (paquete). Todos los tests del módulo: el paquete raíz, p.ej. `"com.x.*"`.
+- `run` hace `init` solo cuando hace falta (primera vez, cambio de `pom.xml`/contrato/módulo hermano, `mvn clean`): esa vez tarda unos segundos más y aparece `auto init: …` en `warning`. No hace falta lanzar `init` antes.
+- Si `java` no existe o es < 17 (`UnsupportedClassVersionError`): `bash "${CLAUDE_PLUGIN_ROOT}/scripts/fasttest.sh" run …` (usa `JAVA_HOME`).
+- Problemas de entorno (JDK, Maven, caché): `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" doctor --project "<ruta>"`.
+
+## Ciclo
+
+1. Tras crear o editar un test o el código que prueba, ejecuta esa clase (o método).
+2. Si `ok=false`, lee `failures[]`:
+   - Fallo de test: `message`, `location` (`src/test/java/…/FooTest.java:42`) y `trace` recortada al código del proyecto. Ve directo a `location`.
+   - `display_name=compile`: error de `javac` en el código.
+   - `display_name=fasttest`: fallo de herramienta/Maven (pom, contrato, `.m2`). El mensaje trae una pista: **arregla la causa**, no repitas el mismo `run` en bucle.
+3. Corrige y repite.
+4. Antes de dar la tarea por terminada:
+   `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" run --affected --project "<ruta>" --json`
+   ejecuta los tests cambiados y los que usan clases cambiadas desde el último `--affected` en verde. `tests_found: 0` = nada pendiente.
+
+## Qué hace el motor (para interpretar resultados)
+
+- Elige el JDK según el `pom.xml` (FastTest solo necesita Java 17+ para arrancar) y compila con `javac --release`.
+- Recompila lo cambiado y las clases que dependen de ello; Lombok/MapStruct y código generado (OpenAPI, JAXB) incluidos.
+- La JVM de tests replica surefire: `argLine` (agente de Mockito…), `systemPropertyVariables`, `environmentVariables` y cwd = raíz del proyecto.
+- **No edites código generado** (`target/generated-sources`): cambia el contrato `.yaml` o el pom y vuelve a lanzar `run`.
+- Multi-módulo: los módulos de los que depende entran ya compilados por Maven en el `init`; si cambias uno, el siguiente `run` lo recompila solo.
+- Timeout de un `run`: 4m 30s.
 
 ## Cuándo sí usar Maven
 
-- Cambió `pom.xml` → `fasttest init` de nuevo.
-- Codegen / OpenAPI / plugins.
-- Build completo.
+- Build completo, empaquetado o ejecutar los tests de todos los módulos a la vez.
+- Si el usuario pide Maven explícitamente.
+
+Si `${CLAUDE_PLUGIN_ROOT}` aparece literal (skill copiado fuera del plugin): `java -jar <clone de FastTest>/dist/fasttest.jar …`.

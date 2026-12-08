@@ -4,16 +4,21 @@
 
 ## 1. Requisitos previos
 
-1. **JDK 25 o superior**  
-   - Comprueba: `java -version` y `javac -version`  
-   - Recomendado: variable de entorno `JAVA_HOME` apuntando al JDK (no solo al JRE).
+1. **Java 17 o superior para arrancar FastTest** (el JAR está compilado para 17).
 
-2. **Apache Maven 3.8+** (solo para `init` y para compilar FastTest)  
+2. **El JDK que pida el proyecto** (`maven.compiler.release` del pom, p.ej. 25)  
+   - FastTest lo busca en este orden: `FASTTEST_JAVA_HOME`, `JAVA_HOME`, el JDK que lo ejecuta y
+     los JDK instalados en rutas habituales (Program Files, `~/.jdks`, `/usr/lib/jvm`, SDKMAN, macOS).
+   - Si `JAVA_HOME` es más antiguo que el release del pom, elige el JDK instalado más cercano que lo cumpla.
+
+3. **Apache Maven 3.8+** (solo para `init` y para compilar FastTest)  
+   - Orden: `FASTTEST_MVN`, `mvnw` del proyecto (o de un pom padre), `MAVEN_HOME`/`M2_HOME`, `mvn` del PATH
+     y, por último, un Maven ya descargado por cualquier wrapper en `~/.m2/wrapper/dists`.
    - Comprueba: `mvn -v`  
    - Si tu `%USERPROFILE%\.m2` está corrupto o con junctions raros, compila así:
      `mvn -q "-Dmaven.repo.local=C:/m2repo" package`
 
-3. **Git** (para clonar el repo)
+4. **Git** (para clonar el repo)
 
 ## 2. Compilar FastTest
 
@@ -23,11 +28,7 @@ cd fasttest
 mvn -q package
 ```
 
-Artefacto:
-
-```text
-target/fasttest-0.1.5.jar
-```
+Artefacto: `target/fasttest-0.2.0.jar`, que `package` copia también a `dist/fasttest.jar` (el que usa el plugin).
 
 ## 3. Cómo invocarlo (sin .exe)
 
@@ -51,8 +52,8 @@ Añadir al PATH de usuario (opcional):
 ### Opción B — java -jar
 
 ```powershell
-java -jar target\fasttest-0.1.5.jar init --project C:\mi\proyecto
-java -jar target\fasttest-0.1.5.jar run com.mi.MiTest --json
+java -jar target\fasttest-0.2.0.jar init --project C:\mi\proyecto
+java -jar target\fasttest-0.2.0.jar run com.mi.MiTest --json
 ```
 
 ## 4. Inicializar un proyecto Java
@@ -67,7 +68,14 @@ Esto crea `.fasttest/` con:
 
 - `classpath.txt` — deps de test (resueltas con el **`.m2` del usuario** por defecto)
 - `project.json` — metadatos
-- `junit-platform-console-standalone-*.jar`
+- `junit-platform-console-standalone-*.jar` — de la misma versión que la JUnit Platform del proyecto
+  (JUnit 5.x → 1.x, JUnit 6 → 6.x), vía Maven (respeta `settings.xml`, mirrors y proxy; solo si eso
+  falla se descarga directamente de Maven Central)
+- Configuración de surefire guardada en `project.json`: `argLine` resuelto (incluidos
+  `${settings.localRepository}` y `@{grupo:artefacto:jar}` de `dependency:properties`),
+  `systemPropertyVariables` y `environmentVariables`
+- `effective-pom.xml` y `processorpath.txt` — `annotationProcessorPaths` del `maven-compiler-plugin`
+  (Lombok, MapStruct…) que luego se pasan a `javac` con `-processorpath`
 
 Si tu `~/.m2` está corrupto o con junctions raros:
 
@@ -77,7 +85,25 @@ fasttest init --isolated-m2
 
 (eso sí usa `.fasttest/m2/`; también vale `FASTTEST_ISOLATED_M2=1`).
 
-Si cambias el `pom.xml`, vuelve a ejecutar `init`.
+Si cambias el `pom.xml`, el siguiente `run` rehace `init` solo.
+
+En un proyecto multi-módulo, ejecuta `init`/`run` con `--project` apuntando al **módulo** con los
+tests. FastTest detecta la raíz del reactor y lanza Maven desde ahí con `-pl <módulo> -am compile`,
+así que los módulos de los que depende no necesitan `mvn install`.
+
+`fasttest doctor` muestra qué JDK, Maven, reactor y caché usaría FastTest, sin lanzar Maven.
+
+### Velocidad del init
+
+`init` suele hacer **una sola** llamada a Maven (unos 5 s en un proyecto pequeño):
+
+- JUnit Console y los procesadores sin dependencias (Lombok, MapStruct…) se toman del repo Maven
+  local si ya están descargados; solo si falta algo hay una segunda llamada a Maven.
+- Ese Maven corto arranca con `-XX:TieredStopAtLevel=1 -XX:+UseSerialGC` (~25% menos), salvo que
+  `MAVEN_OPTS` o `.mvn/jvm.config` ya fijen JIT o GC. Desactivar: `FASTTEST_QUICK_MAVEN=0`.
+  En multi-módulo no se aplica, porque ahí Maven compila los módulos hermanos.
+- Con [mvnd](https://github.com/apache/maven-mvnd) instalado, `FASTTEST_MVN=<ruta a mvnd>` debería
+  reutilizar un Maven ya caliente entre inits (no probado con FastTest).
 
 ## 5. Otro ordenador
 
@@ -88,7 +114,14 @@ Copia o clona el repo y ejecuta `mvn package`.
 
 | Síntoma | Qué hacer |
 |---------|-----------|
-| `no se encontró un JDK con javac` | Define `JAVA_HOME` a un JDK 25+ |
-| `no se encontró Maven` | Instala Maven o define `MAVEN_HOME` |
+| No sabes qué falla | `fasttest doctor --project <ruta>` |
+| `es un pom agregador` | `--project` apunta a la raíz multi-módulo: usa el módulo con tests |
+| `UnsupportedClassVersionError` al arrancar | El `java` del PATH es anterior a 17: usa `JAVA_HOME` o los scripts |
+| `el pom.xml pide Java N pero el JDK encontrado…` | Instala un JDK N+ o define `FASTTEST_JAVA_HOME` |
+| `no se encontró Maven` | Añade `mvnw` al proyecto, define `MAVEN_HOME` o `FASTTEST_MVN` |
+| `mvnw` falla con "fail to move MAVEN_HOME" o `NoSuchFileException` en `~/.m2/wrapper` | Esa carpeta no es escribible (p.ej. enlace roto): define `MAVEN_USER_HOME` a otra carpeta |
+| `OutputDirectoryCreator not available` / `unaligned versions` | Caché de FastTest < 0.2.0: cualquier `run` la rehace con la consola alineada |
+| `argLine de surefire: se ignora …` en warnings | Ese placeholder solo existe durante un build Maven (p.ej. JaCoCo); el resto del argLine sí se aplica |
+| Lombok/MapStruct: faltan getters o `*MapperImpl` | Declara los procesadores en `annotationProcessorPaths` y relanza `run` (re-init solo) |
 | `pom.xml cambió` | `fasttest init` de nuevo |
 | Antivirus | No hay `.exe` propio; `java -jar` y scripts `.cmd`/`.ps1` |

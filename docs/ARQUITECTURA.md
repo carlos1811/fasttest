@@ -8,7 +8,7 @@
 Claude Code
     │  fasttest run MiTest --json
     ▼
-fasttest.jar  (Java 25)
+fasttest.jar  (compilado para Java 17; compila el proyecto con su propio JDK)
     ├─ lee .fasttest/project.json
     ├─ compila fuentes sucias con javac
     ├─ lanza JUnit Platform Console

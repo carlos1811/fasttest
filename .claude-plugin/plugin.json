@@ -1,7 +1,7 @@
 {
   "name": "fasttest",
   "displayName": "FastTest",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Ejecuta tests Java/JUnit sin Maven en el ciclo (java -jar). Salida JSON corta para Claude Code.",
   "author": {
     "name": "Carlos Rey Silva",

@@ -12,11 +12,15 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 public final class ProjectState {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    /** Sube cuando init guarda datos nuevos; una caché con versión menor se rehace sola. */
+    public static final int FORMAT = 3;
 
+    public Integer format;
     public String projectRoot;
     public String javaHome;
     /** Feature release del pom (p.ej. 25) para pasar `--release` a javac. Puede ser null en caches viejas. */
@@ -29,6 +33,29 @@ public final class ProjectState {
     public String mainClasses;
     public String testClasses;
     public String createdAt;
+    public Boolean isolatedM2;
+    /** Si init ejecutó la fase generate-sources de Maven (OpenAPI, JAXB...). */
+    public Boolean generateSources;
+    public List<String> generatedMainSources;
+    public List<String> generatedTestSources;
+    /** Contrato (inputSpec) → sha256 en el momento del init. */
+    public Map<String, String> specHashes;
+    /** Fichero con el -processorpath (annotationProcessorPaths del pom: Lombok, MapStruct...). */
+    public String processorPathFile;
+    /** Opciones extra de javac sacadas del maven-compiler-plugin (-A..., -processor, -proc:...). */
+    public List<String> javacArgs;
+    /** Versión de junit-platform-console-standalone, alineada con la JUnit Platform del proyecto. */
+    public String consoleVersion;
+    /** argLine de surefire ya resuelto. */
+    public List<String> testJvmArgs;
+    /** systemPropertyVariables / systemProperties de surefire. */
+    public Map<String, String> testSystemProperties;
+    /** environmentVariables de surefire. */
+    public Map<String, String> testEnvironment;
+    /** Raíz del reactor Maven si el proyecto es un módulo (null en proyectos sueltos). */
+    public String reactorRoot;
+    /** Valor de {@code -pl} (ruta del módulo relativa a reactorRoot). */
+    public String reactorModule;
 
     public static Path statePath(Path project) {
         return PathsUtil.cacheDir(project).resolve("project.json");
@@ -65,6 +92,7 @@ public final class ProjectState {
             Path consoleJar,
             Integer javaRelease) {
         ProjectState s = new ProjectState();
+        s.format = FORMAT;
         s.projectRoot = PathsUtil.pathForTools(project);
         s.javaHome = PathsUtil.pathForTools(javaHome);
         s.javaRelease = javaRelease;

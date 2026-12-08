@@ -1,0 +1,39 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Build
+        run: mvn -B -q package
+
+      - name: Check versions
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pom=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
+          plugin=$(jq -r .version .claude-plugin/plugin.json)
+          jar=$(java -jar dist/fasttest.jar --version | awk '{print $2}')
+          echo "tag=$tag pom=$pom plugin=$plugin jar=$jar"
+          test "$tag" = "$pom" && test "$tag" = "$plugin" && test "$tag" = "$jar"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/fasttest.jar \
+            --title "FastTest $GITHUB_REF_NAME" --generate-notes

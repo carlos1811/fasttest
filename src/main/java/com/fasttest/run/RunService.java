@@ -2,9 +2,11 @@ package com.fasttest.run;
 
 import com.fasttest.classpath.ClasspathService;
 import com.fasttest.compile.CompileService;
+import com.fasttest.init.InitService;
 import com.fasttest.internal.Authorship;
 import com.fasttest.internal.RunStats;
 import com.fasttest.project.ProjectState;
+import com.fasttest.util.ClassFileUtil;
 import com.fasttest.util.FtException;
 import com.fasttest.util.OutputSanitizer;
 import com.fasttest.util.PathsUtil;
@@ -30,6 +32,7 @@ public final class RunService {
     private static final Gson GSON = new GsonBuilder()
             .setPrettyPrinting()
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .disableHtmlEscaping()
             .create();
     private static final Pattern COUNT = Pattern.compile("(\\d+)\\s+tests\\s+(found|successful|failed|skipped)");
 
@@ -39,28 +42,66 @@ public final class RunService {
     private RunService() {}
 
     public static TestReport run(Path project, String target) throws FtException {
+        return run(project, List.of(target), false);
+    }
+
+    /**
+     * @param targets clases ({@code a.b.FooTest} o {@code FooTest}), métodos ({@code FooTest#m}) o
+     *     paquetes ({@code a.b.*})
+     * @param affected añade los tests que referencian clases cambiadas desde el último
+     *     {@code run --affected} en verde
+     */
+    public static TestReport run(Path project, List<String> targets, boolean affected) throws FtException {
         long deadline = System.currentTimeMillis() + RUN_TIMEOUT_MS;
         long runCount = RunStats.incrementAndGet();
-        ProjectState state = ProjectState.load(project);
-        Path pom = project.resolve("pom.xml");
-        if (Files.isRegularFile(pom)) {
-            String h = PathsUtil.hashFile(pom);
-            if (!h.equals(state.pomHash)) {
-                throw new FtException("pom.xml cambió desde `fasttest init`; vuelve a ejecutar `fasttest init`");
-            }
-        }
-
-        String className;
-        String method = null;
-        int hash = target.indexOf('#');
-        if (hash >= 0) {
-            className = target.substring(0, hash).trim();
-            method = target.substring(hash + 1).trim();
+        String autoInit = null;
+        ProjectState state;
+        if (!Files.isRegularFile(ProjectState.statePath(project))) {
+            autoInit = "proyecto sin inicializar";
+            state = null;
         } else {
-            className = target.trim();
+            state = ProjectState.load(project);
+            autoInit = InitService.staleReason(project, state);
+        }
+        if (autoInit != null) {
+            boolean isolated = state != null && Boolean.TRUE.equals(state.isolatedM2)
+                    || ClasspathService.useIsolatedM2FromEnv();
+            boolean generate = state == null || !Boolean.FALSE.equals(state.generateSources);
+            try {
+                InitService.init(project, isolated, generate);
+            } catch (FtException e) {
+                throw new FtException("init automático (" + autoInit + ") falló:\n" + e.getMessage(), e);
+            }
+            state = ProjectState.load(project);
         }
 
-        ensureTestPresent(state, className);
+        // Selectores de JUnit Console: --select-class / --select-method / --select-package
+        List<String> selectors = new ArrayList<>();
+        List<String> classes = new ArrayList<>();
+        String className = null;
+        String method = null;
+        for (String raw : targets) {
+            String t = raw.trim();
+            if (t.endsWith(".*")) {
+                selectors.add("--select-package=" + t.substring(0, t.length() - 2));
+                continue;
+            }
+            int hash = t.indexOf('#');
+            String cls = resolveClassName(state, hash >= 0 ? t.substring(0, hash).trim() : t);
+            classes.add(cls);
+            if (hash >= 0) {
+                method = t.substring(hash + 1).trim();
+                selectors.add("--select-method=" + cls + "#" + method);
+            } else {
+                selectors.add("--select-class=" + cls);
+            }
+            className = cls;
+        }
+        if (targets.size() != 1 || selectors.get(0).startsWith("--select-package")) {
+            className = null;
+            method = null;
+        }
+        String target = targets.isEmpty() ? "--affected" : String.join(" ", targets);
 
         // JDK del proyecto (.fasttest/project.json de init), no el JAVA_HOME de Claude
         Path javaHome = resolveProjectJavaHome(state);
@@ -68,10 +109,13 @@ public final class RunService {
 
         long t0 = System.currentTimeMillis();
         CompileService.CompileResult cre =
-                CompileService.compileDirty(state, javaHome, remainingMs(deadline), className);
+                CompileService.compileDirty(state, javaHome, remainingMs(deadline), classes);
         long compileMs = System.currentTimeMillis() - t0;
 
         List<String> warnings = new ArrayList<>();
+        if (autoInit != null) {
+            warnings.add("auto init: " + autoInit);
+        }
         if (cre.wipedStaleBytecode()) {
             warnings.add("wiped stale bytecode (class major != project JDK); recompiled");
         }
@@ -112,41 +156,89 @@ public final class RunService {
             warnings.add("compile_skipped: bytecode up-to-date (compiled_files empty is normal)");
         }
 
+        Path cache = PathsUtil.cacheDir(project);
+        AffectedStore.record(cache, cre.changedMain(), cre.changedTest());
+        if (affected) {
+            List<String> tests = AffectedStore.affectedTests(cache, state);
+            for (String t : tests) {
+                if (!classes.contains(t)) {
+                    selectors.add("--select-class=" + t);
+                }
+            }
+            warnings.add("affected: " + tests.size() + " clase(s) de test"
+                    + (tests.isEmpty() ? "" : " (" + String.join(", ", tests) + ")"));
+            if (selectors.isEmpty()) {
+                TestReport report = new TestReport();
+                report.engine = Authorship.displayName(runCount);
+                report.ok = true;
+                report.target = target;
+                report.testsFound = 0;
+                report.testsSucceeded = 0;
+                report.testsFailed = 0;
+                report.testsSkipped = 0;
+                report.durationMs = compileMs;
+                report.compileMs = compileMs;
+                report.compileSkipped = cre.skipped();
+                report.javaHome = PathsUtil.pathForTools(javaHome);
+                report.javaVersion = javaVersion;
+                report.compiledFiles = cre.compiled();
+                warnings.add("sin cambios pendientes desde el último run --affected en verde: nada que ejecutar");
+                report.warning = String.join("; ", warnings);
+                return report;
+            }
+        }
+
         String cp = ClasspathService.buildRuntimeClasspath(state);
         String java = PathsUtil.tool(javaHome, "java");
-        Path cache = PathsUtil.cacheDir(project);
         Path argfile = cache.resolve("java-run.args");
+        Path reportsDir = cache.resolve("reports");
+        ClassFileUtil.deleteTree(reportsDir);
 
+        // Igual que surefire: argLine, -Dbasedir y systemPropertyVariables antes del main.
         List<String> jvmArgs = new ArrayList<>();
+        if (state.testJvmArgs != null) {
+            jvmArgs.addAll(state.testJvmArgs);
+        }
+        jvmArgs.add("-Dbasedir=" + state.projectRoot);
+        if (state.testSystemProperties != null) {
+            state.testSystemProperties.forEach((k, v) -> jvmArgs.add("-D" + k + "=" + v));
+        }
         jvmArgs.add("-cp");
         jvmArgs.add(cp);
-        // Menos ruido que ConsoleLauncher "legacy"
         jvmArgs.add("org.junit.platform.console.ConsoleLauncher");
-        jvmArgs.add("execute");
+        if (ClasspathService.consoleSupportsExecute(state.consoleVersion)) {
+            // Menos ruido que ConsoleLauncher "legacy"
+            jvmArgs.add("execute");
+        }
         jvmArgs.add("--disable-banner");
         jvmArgs.add("--details=summary");
         jvmArgs.add("--details-theme=ascii");
-        if (method != null) {
-            jvmArgs.add("--select-method=" + className + "#" + method);
-        } else {
-            jvmArgs.add("--select-class=" + className);
-        }
+        jvmArgs.add("--reports-dir=" + PathsUtil.pathForTools(reportsDir));
+        jvmArgs.addAll(selectors);
         PathsUtil.writeArgfile(argfile, jvmArgs);
 
         Map<String, String> env = new HashMap<>();
+        if (state.testEnvironment != null) {
+            env.putAll(state.testEnvironment);
+        }
         env.put("NO_COLOR", "1");
         env.put("TERM", "dumb");
         env.put("JAVA_HOME", PathsUtil.pathForTools(javaHome));
 
+        // cwd = raíz del proyecto, como surefire: los tests leen rutas relativas (src/test/resources/...).
         long t1 = System.currentTimeMillis();
         ProcessUtil.Result r = ProcessUtil.run(
                 List.of(java, "@" + PathsUtil.pathForTools(argfile)),
-                null,
+                new ProcessUtil.PathWork(project),
                 env,
                 remainingMs(deadline));
         long runMs = System.currentTimeMillis() - t1;
 
         Parsed parsed = parseConsole(r.combined());
+        List<TestReport.Failure> detailed = JUnitXmlReport.failures(reportsDir, state);
+        if (!detailed.isEmpty()) {
+            parsed.failures = detailed;
+        }
         normalizeProcessFailure(r, parsed);
 
         TestReport report = new TestReport();
@@ -166,8 +258,15 @@ public final class RunService {
         report.javaVersion = javaVersion;
         report.compiledFiles = cre.compiled();
         report.failures = parsed.failures;
-        report.rawSummary = OutputSanitizer.cleanSummary(r.combined(), report.ok);
+        // Con fallos detallados del XML, el resumen solo lleva contadores (menos tokens).
+        report.rawSummary = OutputSanitizer.cleanSummary(r.combined(), report.ok || !detailed.isEmpty());
+        if (parsed.failed > detailed.size() && detailed.size() == JUnitXmlReport.MAX_FAILURES) {
+            warnings.add("solo se detallan los primeros " + JUnitXmlReport.MAX_FAILURES + " fallos");
+        }
         report.warning = warnings.isEmpty() ? null : String.join("; ", warnings);
+        if (affected && report.ok) {
+            AffectedStore.clear(cache);
+        }
         return report;
     }
 
@@ -209,7 +308,7 @@ public final class RunService {
     }
 
     public static String toJson(TestReport report) {
-        return GSON.toJson(report);
+        return OutputSanitizer.asciiJson(GSON.toJson(report));
     }
 
     public static void printHuman(TestReport r) {
@@ -231,7 +330,10 @@ public final class RunService {
                 "tests: found=%s succeeded=%s failed=%s skipped=%s%n",
                 r.testsFound, r.testsSucceeded, r.testsFailed, r.testsSkipped);
         for (TestReport.Failure f : r.failures) {
-            System.out.println("FAIL: " + f.displayName + " — " + f.message);
+            System.out.println("FAIL: " + f.displayName + " - " + f.message);
+            if (f.location != null) {
+                System.out.println("  at " + f.location);
+            }
         }
         if (r.warning != null) {
             System.out.println("warning: " + r.warning);
@@ -259,29 +361,37 @@ public final class RunService {
                 return pinned.toAbsolutePath().normalize();
             }
         }
-        return PathsUtil.findJavaHome();
+        return PathsUtil.findJavaHome(state.javaRelease);
     }
 
-    private static void ensureTestPresent(ProjectState state, String className) throws FtException {
+    /** FQCN del test: tal cual si existe; si es un nombre simple, se busca bajo src/test/java. */
+    private static String resolveClassName(ProjectState state, String className) throws FtException {
         String rel = className.replace('.', '/') + ".java";
-        Path src = Path.of(state.testSources).resolve(rel);
+        Path testRoot = Path.of(state.testSources);
         Path cls = Path.of(state.testClasses).resolve(className.replace('.', '/') + ".class");
-        if (Files.isRegularFile(src) || Files.isRegularFile(cls)) {
-            return;
+        if (Files.isRegularFile(testRoot.resolve(rel)) || Files.isRegularFile(cls)) {
+            return className;
         }
         String simple = className.contains(".")
                 ? className.substring(className.lastIndexOf('.') + 1)
                 : className;
-        Path testRoot = Path.of(state.testSources);
+        List<String> matches = new ArrayList<>();
         if (Files.isDirectory(testRoot)) {
             try (Stream<Path> walk = Files.walk(testRoot)) {
-                boolean found = walk.anyMatch(p -> p.getFileName().toString().equals(simple + ".java"));
-                if (found) {
-                    return;
-                }
+                walk.filter(p -> p.getFileName().toString().equals(simple + ".java"))
+                        .forEach(p -> {
+                            String r = testRoot.relativize(p).toString().replace('\\', '/');
+                            matches.add(r.substring(0, r.length() - ".java".length()).replace('/', '.'));
+                        });
             } catch (IOException e) {
                 throw new FtException("error buscando test", e);
             }
+        }
+        if (matches.size() == 1) {
+            return matches.get(0);
+        }
+        if (matches.size() > 1) {
+            throw new FtException("`" + className + "` es ambiguo; usa el nombre completo: " + String.join(", ", matches));
         }
         throw new FtException("no se encontró el test `" + className + "` bajo " + state.testSources);
     }

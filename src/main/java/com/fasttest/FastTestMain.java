@@ -1,7 +1,11 @@
 package com.fasttest;
 
 import com.fasttest.cmd.Commands;
+import com.fasttest.util.AsciiPrintStream;
 import com.fasttest.util.FtException;
+
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 
 /**
  * CLI: fasttest init | run | status
@@ -9,6 +13,8 @@ import com.fasttest.util.FtException;
 public final class FastTestMain {
 
     public static void main(String[] args) {
+        System.setOut(new AsciiPrintStream(new FileOutputStream(FileDescriptor.out)));
+        System.setErr(new AsciiPrintStream(new FileOutputStream(FileDescriptor.err)));
         try {
             int code = Commands.dispatch(args);
             System.exit(code);

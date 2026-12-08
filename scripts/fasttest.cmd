@@ -1,13 +1,20 @@
 @echo off
 setlocal
-REM FastTest launcher (Windows) — sin .exe propio; usa java -jar
+REM FastTest launcher (Windows) — usa dist\fasttest.jar (plugin) o target\*.jar (dev)
 set "SCRIPT_DIR=%~dp0"
 set "ROOT=%SCRIPT_DIR%.."
-set "JAR=%ROOT%\target\fasttest-0.1.5.jar"
+set "JAR="
 
-if not exist "%JAR%" (
-  echo error: no existe %JAR%
-  echo Compila primero: mvn -q -f "%ROOT%\pom.xml" package
+if exist "%ROOT%\dist\fasttest.jar" set "JAR=%ROOT%\dist\fasttest.jar"
+if not defined JAR if exist "%ROOT%\target\fasttest-0.2.0.jar" set "JAR=%ROOT%\target\fasttest-0.2.0.jar"
+if not defined JAR (
+  for %%F in ("%ROOT%\target\fasttest-*.jar") do if not defined JAR set "JAR=%%~fF"
+)
+
+if not defined JAR (
+  echo error: no se encontro dist\fasttest.jar ni target\fasttest-*.jar
+  echo Compila: mvn -q -f "%ROOT%\pom.xml" package
+  echo Luego: copy /Y "%ROOT%\target\fasttest-*.jar" "%ROOT%\dist\fasttest.jar"
   exit /b 1
 )
 

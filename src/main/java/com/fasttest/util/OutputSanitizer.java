@@ -96,6 +96,23 @@ public final class OutputSanitizer {
                 || low.equals(".");
     }
 
+    /**
+     * Escapa a \\uXXXX todo carácter no ASCII. La consola de Windows decodifica stdout con otra
+     * codepage y rompe los acentos; JSON escapado se lee igual en cualquier shell.
+     */
+    public static String asciiJson(String json) {
+        StringBuilder sb = new StringBuilder(json.length());
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c < 128) {
+                sb.append(c);
+            } else {
+                sb.append(String.format("\\u%04x", (int) c));
+            }
+        }
+        return sb.toString();
+    }
+
     public static String truncate(String s, int max) {
         if (s == null) {
             return "";

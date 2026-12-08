@@ -26,6 +26,10 @@ public final class TestReport {
     public static final class Failure {
         public String displayName;
         public String message;
+        /** Primera línea del proyecto en la traza: {@code src/test/java/.../FooTest.java:42}. */
+        public String location;
+        /** Excepción, "Caused by" y frames del proyecto (sin JUnit/Mockito/JDK). */
+        public String trace;
 
         public Failure(String displayName, String message) {
             this.displayName = displayName;

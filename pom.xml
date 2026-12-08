@@ -6,11 +6,12 @@
 
   <groupId>com.fasttest</groupId>
   <artifactId>fasttest</artifactId>
-  <version>0.1.5</version>
+  <version>0.2.0</version>
   <description>FastTest — ejecución rápida de tests Java/JUnit sin Maven en el ciclo (para Claude Code)</description>
 
   <properties>
-    <maven.compiler.release>25</maven.compiler.release>
+    <!-- El motor corre en cualquier JDK 17+; el JDK del proyecto bajo prueba se elige aparte. -->
+    <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>5.11.4</junit.version>
   </properties>
@@ -78,6 +79,25 @@
                   </excludes>
                 </filter>
               </filters>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <!-- El plugin de Claude Code lanza dist/fasttest.jar; va después del shade (misma fase). -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>copy-to-dist</id>
+            <phase>package</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <copy file="${project.build.directory}/${project.build.finalName}.jar"
+                      tofile="${project.basedir}/dist/fasttest.jar" overwrite="true"/>
+              </target>
             </configuration>
           </execution>
         </executions>

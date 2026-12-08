@@ -6,9 +6,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 public final class PathsUtil {
@@ -49,53 +51,140 @@ public final class PathsUtil {
     }
 
     public static Path findJavaHome() throws FtException {
-        List<Path> candidates = new ArrayList<>();
-        String env = System.getenv("JAVA_HOME");
-        if (env != null && !env.isBlank()) {
-            candidates.add(Path.of(env));
-        }
-        String[] hints = {
-            "C:\\Program Files\\Java\\jdk-25",
-            "C:\\Program Files\\Java\\jdk-21",
-            "C:\\Program Files\\Eclipse Adoptium",
-            "C:\\Program Files\\Microsoft"
-        };
-        for (String h : hints) {
-            Path p = Path.of(h);
-            if (Files.isDirectory(p)) {
-                candidates.add(p);
-                try (var stream = Files.list(p)) {
-                    stream.filter(x -> x.getFileName().toString().toLowerCase(Locale.ROOT).startsWith("jdk"))
-                            .forEach(candidates::add);
-                } catch (IOException ignored) {
-                }
-            }
-        }
-        try (var stream = Files.list(Path.of("C:\\Program Files\\Java"))) {
-            stream.filter(x -> x.getFileName().toString().toLowerCase(Locale.ROOT).startsWith("jdk"))
-                    .forEach(candidates::add);
-        } catch (IOException ignored) {
-        }
-
-        for (Path p : candidates) {
-            if (hasJdk(p)) {
-                return p.toAbsolutePath().normalize();
-            }
-        }
-
-        // java.home property (puede ser JRE)
-        Path home = Path.of(System.getProperty("java.home"));
-        if (home.getFileName().toString().equalsIgnoreCase("jre") && home.getParent() != null) {
-            home = home.getParent();
-        }
-        if (hasJdk(home)) {
-            return home.toAbsolutePath().normalize();
-        }
-        throw new FtException("no se encontró un JDK con javac; define JAVA_HOME a un JDK 25+");
+        return findJavaHome(null);
     }
 
-    private static boolean hasJdk(Path home) {
-        return isUsableJdk(home);
+    /**
+     * JDK para compilar y ejecutar el proyecto. Orden: FASTTEST_JAVA_HOME, JAVA_HOME, JDK que ejecuta
+     * FastTest y JDKs instalados en rutas habituales. Con {@code minFeature} se descarta cualquier JDK
+     * más antiguo que el release del pom y, entre los instalados, se elige el más cercano.
+     */
+    public static Path findJavaHome(Integer minFeature) throws FtException {
+        List<Path> preferred = new ArrayList<>();
+        addEnv(preferred, "FASTTEST_JAVA_HOME");
+        addEnv(preferred, "JAVA_HOME");
+        Path running = Path.of(System.getProperty("java.home"));
+        if (running.getFileName() != null
+                && running.getFileName().toString().equalsIgnoreCase("jre")
+                && running.getParent() != null) {
+            running = running.getParent();
+        }
+        preferred.add(running);
+
+        Path fallback = null;
+        for (Path p : preferred) {
+            if (!isUsableJdk(p)) {
+                continue;
+            }
+            int f = javaFeature(p);
+            if (minFeature == null || f == 0 || f >= minFeature) {
+                return p.toAbsolutePath().normalize();
+            }
+            if (fallback == null) {
+                fallback = p;
+            }
+        }
+
+        Path best = null;
+        int bestFeature = Integer.MAX_VALUE;
+        for (Path p : installedJdks()) {
+            int f = javaFeature(p);
+            if (f <= 0) {
+                continue;
+            }
+            if (minFeature == null) {
+                if (best == null || f > javaFeature(best)) {
+                    best = p;
+                }
+            } else if (f >= minFeature && f < bestFeature) {
+                best = p;
+                bestFeature = f;
+            }
+        }
+        if (best != null) {
+            return best.toAbsolutePath().normalize();
+        }
+        if (fallback != null && minFeature != null) {
+            throw new FtException("el pom.xml pide Java " + minFeature + " pero el JDK encontrado ("
+                    + fallback + ") es Java " + javaFeature(fallback)
+                    + "; instala un JDK " + minFeature + "+ o define FASTTEST_JAVA_HOME/JAVA_HOME");
+        }
+        throw new FtException("no se encontró un JDK con javac; define JAVA_HOME a un JDK"
+                + (minFeature != null ? " " + minFeature + "+" : ""));
+    }
+
+    private static void addEnv(List<Path> out, String name) {
+        String v = System.getenv(name);
+        if (v != null && !v.isBlank()) {
+            out.add(Path.of(v.trim()));
+        }
+    }
+
+    public static List<Path> installedJdks() {
+        String home = System.getProperty("user.home", "");
+        List<Path> bases = new ArrayList<>();
+        if (isWindows()) {
+            for (String pf : new String[] {System.getenv("ProgramFiles"), "C:\\Program Files"}) {
+                if (pf == null) {
+                    continue;
+                }
+                for (String vendor : new String[] {"Java", "Eclipse Adoptium", "Microsoft", "Zulu",
+                        "Amazon Corretto", "BellSoft", "Semeru"}) {
+                    bases.add(Path.of(pf, vendor));
+                }
+            }
+        } else {
+            bases.add(Path.of("/usr/lib/jvm"));
+            bases.add(Path.of("/usr/java"));
+            bases.add(Path.of("/opt/java"));
+            bases.add(Path.of("/Library/Java/JavaVirtualMachines"));
+            bases.add(Path.of("/opt/homebrew/opt"));
+            bases.add(Path.of("/usr/local/opt"));
+        }
+        bases.add(Path.of(home, ".jdks"));
+        bases.add(Path.of(home, ".sdkman", "candidates", "java"));
+
+        List<Path> out = new ArrayList<>();
+        for (Path base : bases) {
+            if (!Files.isDirectory(base)) {
+                continue;
+            }
+            try (var stream = Files.list(base)) {
+                stream.forEach(p -> {
+                    if (isUsableJdk(p)) {
+                        out.add(p);
+                    } else if (isUsableJdk(p.resolve("Contents").resolve("Home"))) {
+                        out.add(p.resolve("Contents").resolve("Home"));
+                    } else if (isUsableJdk(p.resolve("libexec").resolve("openjdk.jdk")
+                            .resolve("Contents").resolve("Home"))) {
+                        out.add(p.resolve("libexec").resolve("openjdk.jdk").resolve("Contents").resolve("Home"));
+                    }
+                });
+            } catch (IOException ignored) {
+            }
+        }
+        return out;
+    }
+
+    /** Versión mayor (17, 21, 25...) leída del fichero {@code release} del JDK; 0 si no se sabe. */
+    public static int javaFeature(Path javaHome) {
+        try {
+            for (String line : Files.readAllLines(javaHome.resolve("release"), StandardCharsets.UTF_8)) {
+                if (line.startsWith("JAVA_VERSION=")) {
+                    String v = line.substring("JAVA_VERSION=".length()).replace("\"", "").trim();
+                    if (v.startsWith("1.")) {
+                        v = v.substring(2);
+                    }
+                    int end = 0;
+                    while (end < v.length() && Character.isDigit(v.charAt(end))) {
+                        end++;
+                    }
+                    return end == 0 ? 0 : Integer.parseInt(v.substring(0, end));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return 0;
     }
 
     public static boolean isUsableJdk(Path home) {
@@ -150,6 +239,25 @@ public final class PathsUtil {
     }
 
     public static String readJavaVersion(Path javaHome) {
+        // El fichero release evita lanzar `java -version` (~150 ms) en cada run.
+        Path release = javaHome.resolve("release");
+        if (Files.isRegularFile(release)) {
+            try {
+                Map<String, String> props = new HashMap<>();
+                for (String line : Files.readAllLines(release, StandardCharsets.UTF_8)) {
+                    int eq = line.indexOf('=');
+                    if (eq > 0) {
+                        props.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim().replace("\"", ""));
+                    }
+                }
+                String v = props.getOrDefault("JAVA_RUNTIME_VERSION", props.get("JAVA_VERSION"));
+                if (v != null && !v.isBlank()) {
+                    String vendor = props.getOrDefault("IMPLEMENTOR", "");
+                    return (vendor.isBlank() ? "java " : vendor + " ") + v;
+                }
+            } catch (IOException ignored) {
+            }
+        }
         try {
             ProcessBuilder pb = new ProcessBuilder(tool(javaHome, "java"), "-version");
             pb.redirectErrorStream(true);

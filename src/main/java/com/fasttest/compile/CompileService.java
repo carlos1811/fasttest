@@ -12,16 +12,21 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 public final class CompileService {
 
     /**
      * @param error null si ok; mensaje de javac (ya recortable) si falló la compilación
+     * @param changedMain clases main recompiladas (nombre interno a/b/C), vacío si falló
+     * @param changedTest clases de test recompiladas (nombre interno), vacío si falló
      */
     public record CompileResult(
-            List<String> compiled, boolean skipped, boolean wipedStaleBytecode, String error) {
+            List<String> compiled, boolean skipped, boolean wipedStaleBytecode, String error,
+            Set<String> changedMain, Set<String> changedTest) {
         public boolean ok() {
             return error == null;
         }
@@ -30,24 +35,24 @@ public final class CompileService {
     private CompileService() {}
 
     public static CompileResult compileDirty(ProjectState state) throws FtException {
-        return compileDirty(state, Path.of(state.javaHome), 0L, null);
+        return compileDirty(state, Path.of(state.javaHome), 0L, List.of());
     }
 
     public static CompileResult compileDirty(ProjectState state, Path javaHome) throws FtException {
-        return compileDirty(state, javaHome, 0L, null);
+        return compileDirty(state, javaHome, 0L, List.of());
     }
 
     public static CompileResult compileDirty(ProjectState state, Path javaHome, long timeoutMs)
             throws FtException {
-        return compileDirty(state, javaHome, timeoutMs, null);
+        return compileDirty(state, javaHome, timeoutMs, List.of());
     }
 
     /**
-     * @param forceTestClass FQCN del test pedido; si el main está sucio, se recompila aunque su
-     *     .java no haya cambiado (evita NoSuchMethodError / bytecode viejo del test).
+     * @param forceTestClasses FQCN de los tests pedidos; si el main está sucio, se recompilan aunque
+     *     su .java no haya cambiado (evita NoSuchMethodError / bytecode viejo del test).
      */
     public static CompileResult compileDirty(
-            ProjectState state, Path javaHome, long timeoutMs, String forceTestClass)
+            ProjectState state, Path javaHome, long timeoutMs, List<String> forceTestClasses)
             throws FtException {
         Path mainSrc = Path.of(state.mainSources);
         Path testSrc = Path.of(state.testSources);
@@ -82,17 +87,33 @@ public final class CompileService {
             }
         }
 
-        List<Path> dirtyMain = collectDirty(mainSrc, mainOut);
-        List<Path> dirtyTest = collectDirty(testSrc, testOut);
-        if (!dirtyMain.isEmpty() && forceTestClass != null && !forceTestClass.isBlank()) {
-            Path forced = resolveTestSource(testSrc, forceTestClass);
-            if (forced != null && !containsPath(dirtyTest, forced)) {
-                dirtyTest.add(forced);
+        // Sin bytecode previo (init, mvn clean, JDK cambiado) es la línea base, no "cambios".
+        boolean baseline = !hasClassFiles(mainOut) && !hasClassFiles(testOut);
+        List<Path> mainRoots = roots(mainSrc, state.generatedMainSources);
+        List<Path> testRoots = roots(testSrc, state.generatedTestSources);
+        List<Path> dirtyMain = new ArrayList<>();
+        for (Path root : mainRoots) {
+            dirtyMain.addAll(collectDirty(root, mainOut));
+        }
+        List<Path> dirtyTest = new ArrayList<>();
+        for (Path root : testRoots) {
+            dirtyTest.addAll(collectDirty(root, testOut));
+        }
+        if (!dirtyMain.isEmpty() && forceTestClasses != null) {
+            for (String forceTestClass : forceTestClasses) {
+                Path forced = resolveTestSource(testSrc, forceTestClass);
+                if (forced != null && !containsPath(dirtyTest, forced)) {
+                    dirtyTest.add(forced);
+                }
             }
         }
         if (dirtyMain.isEmpty() && dirtyTest.isEmpty()) {
-            return new CompileResult(List.of(), true, wiped, null);
+            return new CompileResult(List.of(), true, wiped, null, Set.of(), Set.of());
         }
+        addDependents(mainRoots, testRoots, mainOut, testOut,
+                projectRoot.resolve("target/generated-sources/annotations"), dirtyMain, dirtyTest);
+        Set<String> changedMain = baseline ? Set.of() : internalNames(dirtyMain, mainRoots);
+        Set<String> changedTest = baseline ? Set.of() : internalNames(dirtyTest, testRoots);
 
         List<String> cpEntries;
         try {
@@ -103,28 +124,37 @@ public final class CompileService {
         }
         String javac = PathsUtil.tool(javaHome, "javac");
         Path cache = PathsUtil.cacheDir(projectRoot);
+        List<String> processing = processingArgs(state);
         List<String> compiled = new ArrayList<>();
         long deadline = timeoutMs > 0 ? System.currentTimeMillis() + timeoutMs : 0L;
         if (!dirtyMain.isEmpty()) {
+            // Las clases ya compiladas (con Lombok aplicado) deben verse: si no, javac compila
+            // implícitamente desde -sourcepath y ahí no corren los procesadores.
+            List<String> mainCp = new ArrayList<>();
+            mainCp.add(mainOut.toString());
+            mainCp.addAll(cpEntries);
             String err =
                     compileBatch(
                             javac,
                             release,
-                            ProjectState.joinClasspath(cpEntries),
+                            ProjectState.joinClasspath(mainCp),
                             mainOut,
-                            mainSrc,
+                            mainRoots,
                             dirtyMain,
+                            processing,
+                            projectRoot.resolve("target/generated-sources/annotations"),
                             cache,
                             "main",
                             remaining(deadline));
             if (err != null) {
                 dirtyMain.forEach(p -> compiled.add(relativize(projectRoot, p)));
-                return new CompileResult(compiled, false, wiped, err);
+                return new CompileResult(compiled, false, wiped, err, Set.of(), Set.of());
             }
             dirtyMain.forEach(p -> compiled.add(relativize(projectRoot, p)));
         }
         if (!dirtyTest.isEmpty()) {
             List<String> testCp = new ArrayList<>();
+            testCp.add(testOut.toString());
             testCp.add(mainOut.toString());
             testCp.addAll(cpEntries);
             String err =
@@ -133,17 +163,171 @@ public final class CompileService {
                             release,
                             ProjectState.joinClasspath(testCp),
                             testOut,
-                            testSrc,
+                            testRoots,
                             dirtyTest,
+                            processing,
+                            projectRoot.resolve("target/generated-test-sources/test-annotations"),
                             cache,
                             "test",
                             remaining(deadline));
             dirtyTest.forEach(p -> compiled.add(relativize(projectRoot, p)));
             if (err != null) {
-                return new CompileResult(compiled, false, wiped, err);
+                return new CompileResult(compiled, false, wiped, err, Set.of(), Set.of());
             }
         }
-        return new CompileResult(compiled, false, wiped, null);
+        return new CompileResult(compiled, false, wiped, null, changedMain, changedTest);
+    }
+
+    /**
+     * Añade las fuentes cuyo bytecode ya compilado referencia a una clase modificada: si cambia una
+     * firma, quien la usa debe recompilarse o fallará en ejecución (NoSuchMethodError...). Un nivel:
+     * los dependientes de los dependientes solo cambian si también cambió su API.
+     */
+    private static void addDependents(
+            List<Path> mainRoots, List<Path> testRoots, Path mainOut, Path testOut, Path annotationsDir,
+            List<Path> dirtyMain, List<Path> dirtyTest) throws FtException {
+        Set<String> changedMain = internalNames(dirtyMain, mainRoots);
+        Set<String> changedTest = internalNames(dirtyTest, testRoots);
+        if (!changedMain.isEmpty()) {
+            collectDependents(mainOut, mainRoots, annotationsDir, changedMain, dirtyMain);
+        }
+        Set<String> forTests = new HashSet<>(changedMain);
+        forTests.addAll(changedTest);
+        if (!forTests.isEmpty()) {
+            collectDependents(testOut, testRoots, null, forTests, dirtyTest);
+        }
+    }
+
+    private static boolean hasClassFiles(Path dir) {
+        if (!Files.isDirectory(dir)) {
+            return false;
+        }
+        try (Stream<Path> walk = Files.walk(dir)) {
+            return walk.anyMatch(p -> p.toString().endsWith(".class"));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    static Set<String> internalNames(List<Path> sources, List<Path> roots) {
+        Set<String> out = new HashSet<>();
+        for (Path src : sources) {
+            Path abs = src.toAbsolutePath().normalize();
+            for (Path root : roots) {
+                Path r = root.toAbsolutePath().normalize();
+                if (abs.startsWith(r)) {
+                    String rel = r.relativize(abs).toString().replace('\\', '/');
+                    out.add(rel.substring(0, rel.length() - ".java".length()));
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void collectDependents(
+            Path outRoot, List<Path> roots, Path annotationsDir, Set<String> changed, List<Path> dirty)
+            throws FtException {
+        if (!Files.isDirectory(outRoot)) {
+            return;
+        }
+        List<Path> classFiles;
+        try (Stream<Path> walk = Files.walk(outRoot)) {
+            classFiles = walk.filter(p -> p.toString().endsWith(".class")).toList();
+        } catch (IOException e) {
+            throw new FtException("error recorriendo " + outRoot, e);
+        }
+        for (Path cls : classFiles) {
+            String internal = outRoot.relativize(cls).toString().replace('\\', '/');
+            internal = internal.substring(0, internal.length() - ".class".length());
+            int dollar = internal.indexOf('$');
+            String top = dollar >= 0 ? internal.substring(0, dollar) : internal;
+            if (changed.contains(top)) {
+                continue;
+            }
+            Path src = sourceFor(top, roots, annotationsDir);
+            if (src == null || containsPath(dirty, src)) {
+                continue;
+            }
+            try {
+                if (ClassFileUtil.references(ClassFileUtil.readUtf8Constants(cls), changed)) {
+                    dirty.add(src);
+                }
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    /**
+     * Fuente de una clase top-level. Para código de procesadores (MapStruct {@code FooImpl}, metamodelo
+     * JPA {@code Foo_}, QueryDSL {@code QFoo}) devuelve la fuente que lo origina: recompilarla lo regenera.
+     */
+    private static Path sourceFor(String top, List<Path> roots, Path annotationsDir) {
+        for (Path root : roots) {
+            Path p = root.resolve(top + ".java");
+            if (Files.isRegularFile(p)) {
+                return p.toAbsolutePath().normalize();
+            }
+        }
+        if (annotationsDir == null || !Files.isRegularFile(annotationsDir.resolve(top + ".java"))) {
+            return null;
+        }
+        int slash = top.lastIndexOf('/');
+        String pkg = slash >= 0 ? top.substring(0, slash + 1) : "";
+        String simple = top.substring(slash + 1);
+        List<String> origins = new ArrayList<>();
+        if (simple.endsWith("Impl")) {
+            origins.add(simple.substring(0, simple.length() - 4));
+        }
+        if (simple.endsWith("_")) {
+            origins.add(simple.substring(0, simple.length() - 1));
+        }
+        if (simple.length() > 1 && simple.charAt(0) == 'Q' && Character.isUpperCase(simple.charAt(1))) {
+            origins.add(simple.substring(1));
+        }
+        for (String o : origins) {
+            for (Path root : roots) {
+                Path p = root.resolve(pkg + o + ".java");
+                if (Files.isRegularFile(p)) {
+                    return p.toAbsolutePath().normalize();
+                }
+            }
+        }
+        return null;
+    }
+
+    /** -processorpath y opciones del maven-compiler-plugin guardadas en init. */
+    private static List<String> processingArgs(ProjectState state) throws FtException {
+        List<String> out = new ArrayList<>();
+        if (state.processorPathFile != null) {
+            try {
+                String raw = Files.readString(Path.of(state.processorPathFile)).trim();
+                if (!raw.isEmpty()) {
+                    out.add("-processorpath");
+                    out.add(raw);
+                }
+            } catch (IOException e) {
+                throw new FtException("no se pudo leer " + state.processorPathFile, e);
+            }
+        }
+        if (state.javacArgs != null) {
+            out.addAll(state.javacArgs);
+        }
+        return out;
+    }
+
+    private static List<Path> roots(Path primary, List<String> generated) {
+        List<Path> out = new ArrayList<>();
+        out.add(primary);
+        if (generated != null) {
+            for (String g : generated) {
+                Path p = Path.of(g);
+                if (!out.contains(p)) {
+                    out.add(p);
+                }
+            }
+        }
+        return out;
     }
 
     private static Integer resolveRelease(ProjectState state, Path projectRoot) throws FtException {
@@ -245,14 +429,21 @@ public final class CompileService {
             Integer release,
             String classpath,
             Path outDir,
-            Path srcRoot,
+            List<Path> srcRoots,
             List<Path> sources,
+            List<String> processing,
+            Path generatedDir,
             Path cache,
             String label,
             long timeoutMs)
             throws FtException {
         if (!Files.isRegularFile(Path.of(javac))) {
             throw new FtException("javac no encontrado: " + javac);
+        }
+        try {
+            Files.createDirectories(generatedDir);
+        } catch (IOException e) {
+            throw new FtException("no se pudo crear " + generatedDir, e);
         }
         Path argfile = cache.resolve("javac-" + label + ".args");
         List<String> args = new ArrayList<>();
@@ -267,8 +458,19 @@ public final class CompileService {
         args.add(classpath);
         args.add("-d");
         args.add(PathsUtil.pathForTools(outDir));
-        args.add("-sourcepath");
-        args.add(PathsUtil.pathForTools(srcRoot));
+        args.add("-s");
+        args.add(PathsUtil.pathForTools(generatedDir));
+        args.addAll(processing);
+        List<String> sourcepath = new ArrayList<>();
+        for (Path root : srcRoots) {
+            if (Files.isDirectory(root)) {
+                sourcepath.add(PathsUtil.pathForTools(root));
+            }
+        }
+        if (!sourcepath.isEmpty()) {
+            args.add("-sourcepath");
+            args.add(ProjectState.joinClasspath(sourcepath));
+        }
         for (Path s : sources) {
             args.add(PathsUtil.pathForTools(s));
         }

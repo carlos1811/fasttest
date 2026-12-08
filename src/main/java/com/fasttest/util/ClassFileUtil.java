@@ -1,10 +1,15 @@
 package com.fasttest.util;
 
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -64,6 +69,69 @@ public final class ClassFileUtil {
                             return false;
                         }
                     });
+        }
+    }
+
+    /**
+     * Cadenas UTF-8 del constant pool: nombres de clase, descriptores y firmas genéricas a los que
+     * referencia el .class. Las constantes static final inlineadas no aparecen.
+     */
+    public static List<String> readUtf8Constants(Path classFile) throws IOException {
+        List<String> out = new ArrayList<>();
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(classFile)))) {
+            if (in.readInt() != 0xCAFEBABE) {
+                return out;
+            }
+            in.readUnsignedShort();
+            in.readUnsignedShort();
+            int count = in.readUnsignedShort();
+            for (int i = 1; i < count; i++) {
+                int tag = in.readUnsignedByte();
+                switch (tag) {
+                    case 1 -> out.add(in.readUTF());
+                    case 3, 4 -> in.skipNBytes(4);
+                    case 5, 6 -> {
+                        in.skipNBytes(8);
+                        i++;
+                    }
+                    case 7, 8, 16, 19, 20 -> in.skipNBytes(2);
+                    case 9, 10, 11, 12, 17, 18 -> in.skipNBytes(4);
+                    case 15 -> in.skipNBytes(3);
+                    default -> {
+                        return out;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** true si alguna constante referencia la clase interna {@code a/b/C} (o sus anidadas). */
+    public static boolean references(List<String> utf8, Set<String> internalNames) {
+        for (String s : utf8) {
+            for (String n : internalNames) {
+                if (s.equals(n) || s.startsWith(n + "$")
+                        || s.contains("L" + n + ";") || s.contains("L" + n + "$") || s.contains("L" + n + "<")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Borra un directorio y su contenido; ignora lo que no se pueda borrar. */
+    public static void deleteTree(Path dir) {
+        if (!Files.isDirectory(dir)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                }
+            });
+        } catch (IOException ignored) {
         }
     }
 

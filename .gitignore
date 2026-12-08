@@ -3,6 +3,8 @@
 *.class
 *.jar
 !scripts/
+!dist/
+!dist/fasttest.jar
 
 # FastTest cache (proyectos bajo prueba)
 .fasttest/
