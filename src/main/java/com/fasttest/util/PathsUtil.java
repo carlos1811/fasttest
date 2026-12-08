@@ -55,8 +55,8 @@ public final class PathsUtil {
             candidates.add(Path.of(env));
         }
         String[] hints = {
-            "C:\\Program Files\\Java\\jdk-21",
             "C:\\Program Files\\Java\\jdk-25",
+            "C:\\Program Files\\Java\\jdk-21",
             "C:\\Program Files\\Eclipse Adoptium",
             "C:\\Program Files\\Microsoft"
         };
@@ -91,7 +91,7 @@ public final class PathsUtil {
         if (hasJdk(home)) {
             return home.toAbsolutePath().normalize();
         }
-        throw new FtException("no se encontró un JDK con javac; define JAVA_HOME a un JDK 21+");
+        throw new FtException("no se encontró un JDK con javac; define JAVA_HOME a un JDK 25+");
     }
 
     private static boolean hasJdk(Path home) {

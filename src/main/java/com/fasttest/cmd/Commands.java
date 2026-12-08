@@ -1,5 +1,6 @@
 package com.fasttest.cmd;
 
+import com.fasttest.classpath.ClasspathService;
 import com.fasttest.init.InitService;
 import com.fasttest.internal.Authorship;
 import com.fasttest.project.ProjectState;
@@ -37,7 +38,7 @@ public final class Commands {
                 yield 0;
             }
             case "version", "-V", "--version" -> {
-                System.out.println("fasttest 0.1.4");
+                System.out.println("fasttest 0.1.5");
                 yield 0;
             }
             default -> {
@@ -50,13 +51,16 @@ public final class Commands {
 
     private static int doInit(String[] args) throws FtException {
         Optional<Path> projectOpt = Optional.empty();
+        boolean isolatedM2 = ClasspathService.useIsolatedM2FromEnv();
         for (int i = 1; i < args.length; i++) {
             if ("--project".equals(args[i]) && i + 1 < args.length) {
                 projectOpt = Optional.of(Path.of(args[++i]));
+            } else if ("--isolated-m2".equals(args[i])) {
+                isolatedM2 = true;
             }
         }
         Path root = PathsUtil.resolveProjectRoot(projectOpt);
-        InitService.Summary s = InitService.init(root);
+        InitService.Summary s = InitService.init(root, isolatedM2);
         System.out.println("ok: classpath cacheado en " + s.cacheDir());
         System.out.println("  java: " + s.javaHome());
         System.out.println("  java_version: " + PathsUtil.readJavaVersion(s.javaHome()));
@@ -65,6 +69,7 @@ public final class Commands {
         } else {
             System.out.println("  java_release: (no detectado en pom; javac sin --release)");
         }
+        System.out.println("  maven_repo: " + s.mavenRepo());
         System.out.println("  entries classpath: " + s.classpathEntries());
         System.out.println("  nota: init usa Maven una vez; el ciclo run ya no");
         return 0;
@@ -144,22 +149,23 @@ public final class Commands {
 
     private static void printHelp() {
         System.out.println("""
-                FastTest 0.1.4 — tests Java/JUnit sin Maven en el ciclo
+                FastTest 0.1.5 — tests Java/JUnit sin Maven en el ciclo
 
                 Timeout: run corta a los 4m 30s.
                 JDK: el de init; javac usa --release del pom; invalida .class de otro major.
 
                 Uso:
-                  fasttest init [--project ruta]
+                  fasttest init [--project ruta] [--isolated-m2]
                   fasttest run <Clase|Clase#metodo> [--json] [--project ruta]
                   fasttest status [--json] [--project ruta]
 
                 Ejemplos:
                   fasttest init
+                  fasttest init --isolated-m2
                   fasttest run com.example.UserServiceTest --json
                   fasttest run UserServiceTest#shouldFind --json
 
-                Tip: si javac falla, --json sigue devolviendo ok=false + failures[compile].
+                Tip: init reutiliza ~/.m2 por defecto; --isolated-m2 solo si hace falta.
                 """.replace("FastTest", Authorship.productName()));
     }
 }

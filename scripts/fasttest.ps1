@@ -1,7 +1,7 @@
 ﻿# FastTest launcher (PowerShell) — java -jar, sin .exe propio
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-$Jar = Join-Path $Root "target\fasttest-0.1.4.jar"
+$Jar = Join-Path $Root "target\fasttest-0.1.5.jar"
 
 if (-not (Test-Path $Jar)) {
     Write-Error "No existe $Jar. Compila: mvn -q -f `"$Root\pom.xml`" package"

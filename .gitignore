@@ -2,7 +2,7 @@
 /target/
 *.class
 *.jar
-!bin/
+!scripts/
 
 # FastTest cache (proyectos bajo prueba)
 .fasttest/

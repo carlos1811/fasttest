@@ -11,11 +11,21 @@ import java.nio.file.Path;
 
 public final class InitService {
 
-    public record Summary(Path cacheDir, Path javaHome, Integer javaRelease, int classpathEntries) {}
+    public record Summary(
+            Path cacheDir,
+            Path javaHome,
+            Integer javaRelease,
+            int classpathEntries,
+            boolean isolatedM2,
+            String mavenRepo) {}
 
     private InitService() {}
 
     public static Summary init(Path project) throws FtException {
+        return init(project, ClasspathService.useIsolatedM2FromEnv());
+    }
+
+    public static Summary init(Path project, boolean isolatedM2) throws FtException {
         Path pom = project.resolve("pom.xml");
         if (!Files.isRegularFile(pom)) {
             throw new FtException("no hay pom.xml en " + project);
@@ -24,7 +34,7 @@ public final class InitService {
         Path javaHome = PathsUtil.findJavaHome();
         String pomHash = PathsUtil.hashFile(pom);
         Integer javaRelease = PomUtil.readCompilerRelease(pom);
-        Path cpFile = ClasspathService.resolveAndCache(project, cache, javaHome);
+        Path cpFile = ClasspathService.resolveAndCache(project, cache, javaHome, isolatedM2);
         Path console = ClasspathService.ensureConsoleJar(cache);
 
         ProjectState state =
@@ -37,6 +47,12 @@ public final class InitService {
         } catch (Exception e) {
             n = 0;
         }
-        return new Summary(cache, javaHome, javaRelease, n);
+        return new Summary(
+                cache,
+                javaHome,
+                javaRelease,
+                n,
+                isolatedM2,
+                ClasspathService.describeMavenRepo(cache, isolatedM2));
     }
 }

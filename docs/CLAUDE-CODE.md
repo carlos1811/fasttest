@@ -6,7 +6,18 @@
 
 Que Claude, al crear o modificar un test, lo ejecute **sin** `mvn test` y reciba un resultado corto.
 
-## Cargar el plugin
+## Instalar desde marketplace
+
+```text
+/plugin install fasttest --marketplace carlos1811/fasttest
+```
+
+```powershell
+claude plugin marketplace add carlos1811/fasttest
+claude plugin install fasttest@carlos-rey-fasttest
+```
+
+## Cargar el plugin (sesión local)
 
 ```powershell
 claude --plugin-dir D:\Desde-C\Projects\fasttest

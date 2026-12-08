@@ -25,7 +25,7 @@ public final class PomUtil {
     private PomUtil() {}
 
     /**
-     * Devuelve el feature release del pom (p.ej. 21), o null si no se puede inferir.
+     * Devuelve el feature release del pom (p.ej. 25), o null si no se puede inferir.
      * Orden: maven.compiler.release → plugin &lt;release&gt; → source/target coincidentes.
      */
     public static Integer readCompilerRelease(Path pom) throws FtException {

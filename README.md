@@ -16,31 +16,44 @@ Objetivo del ciclo *crear/cambiar un test → ver si pasa*:
 
 | Requisito | Para qué |
 |-----------|----------|
-| **JDK 21+** (`JAVA_HOME`) | `javac` + `java` |
+| **JDK 25+** (`JAVA_HOME`) | `javac` + `java` |
 | **Maven** | Solo `fasttest init` (classpath) |
 | Proyecto Java con `pom.xml` y JUnit | El proyecto bajo prueba |
 
 No hace falta Rust ni Visual Studio para usar FastTest.
 
-## Instalación rápida
+## Plugin Claude Code (marketplace)
+
+```text
+/plugin install fasttest --marketplace carlos1811/fasttest
+```
+
+O desde la shell:
 
 ```powershell
-git clone <url-del-repo> fasttest
+claude plugin marketplace add carlos1811/fasttest
+claude plugin install fasttest@carlos-rey-fasttest
+```
+
+## Instalación rápida (motor Java)
+
+```powershell
+git clone https://github.com/carlos1811/fasttest fasttest
 cd fasttest
 mvn -q package
 ```
 
-Añade `bin` al PATH, o llama el script con ruta completa:
+Añade `scripts` al PATH, o llama el script con ruta completa:
 
 ```powershell
-.\bin\fasttest.cmd init --project C:\ruta\tu-proyecto-java
-.\bin\fasttest.cmd run com.ejemplo.MiTest --project C:\ruta\tu-proyecto-java --json
+.\scripts\fasttest.cmd init --project C:\ruta\tu-proyecto-java
+.\scripts\fasttest.cmd run com.ejemplo.MiTest --project C:\ruta\tu-proyecto-java --json
 ```
 
 Equivalente sin script:
 
 ```powershell
-java -jar target\fasttest-0.1.4.jar run com.ejemplo.MiTest --json
+java -jar target\fasttest-0.1.5.jar run com.ejemplo.MiTest --json
 ```
 
 ## Comandos
@@ -85,8 +98,8 @@ claude --plugin-dir <ruta-a-este-repo>
 
 ```powershell
 mvn -q package
-.\bin\fasttest.cmd init --project .\fixtures\demo-java
-.\bin\fasttest.cmd run com.example.demo.CalculatorTest --project .\fixtures\demo-java --json
+.\scripts\fasttest.cmd init --project .\fixtures\demo-java
+.\scripts\fasttest.cmd run com.example.demo.CalculatorTest --project .\fixtures\demo-java --json
 ```
 
 ## Documentación

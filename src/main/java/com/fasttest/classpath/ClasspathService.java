@@ -28,18 +28,30 @@ public final class ClasspathService {
 
     private ClasspathService() {}
 
+    /**
+     * Resuelve el classpath de test con Maven.
+     * Por defecto reutiliza el repo local del usuario (~/.m2/repository o settings.xml).
+     * Solo si {@code isolatedM2} es true (o env {@code FASTTEST_ISOLATED_M2=1}) usa {@code .fasttest/m2}.
+     */
     public static Path resolveAndCache(Path project, Path cache, Path javaHome) throws FtException {
+        return resolveAndCache(project, cache, javaHome, useIsolatedM2FromEnv());
+    }
+
+    public static Path resolveAndCache(Path project, Path cache, Path javaHome, boolean isolatedM2)
+            throws FtException {
         try {
             Files.createDirectories(cache);
         } catch (IOException e) {
             throw new FtException("no se pudo crear " + cache, e);
         }
         Path outFile = cache.resolve("classpath.txt");
-        Path localRepo = cache.resolve("m2");
-        try {
-            Files.createDirectories(localRepo);
-        } catch (IOException e) {
-            throw new FtException("no se pudo crear repo local " + localRepo, e);
+        Path isolatedRepo = cache.resolve("m2");
+        if (isolatedM2) {
+            try {
+                Files.createDirectories(isolatedRepo);
+            } catch (IOException e) {
+                throw new FtException("no se pudo crear repo local " + isolatedRepo, e);
+            }
         }
 
         String mvn = findMvn();
@@ -57,14 +69,24 @@ public final class ClasspathService {
         }
         cmd.add(mvn);
         cmd.add("-q");
-        cmd.add("-Dmaven.repo.local=" + PathsUtil.toUnix(localRepo));
+        if (isolatedM2) {
+            cmd.add("-Dmaven.repo.local=" + PathsUtil.toUnix(isolatedRepo));
+        }
         cmd.add("-DincludeScope=test");
         cmd.add("-Dmdep.outputFile=" + PathsUtil.toUnix(outFile));
         cmd.add("org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath");
 
         ProcessUtil.Result r = ProcessUtil.run(cmd, new ProcessUtil.PathWork(project), env);
         if (!r.ok()) {
-            throw new FtException("Maven dependency:build-classpath falló:\n" + r.combined());
+            throw new FtException(
+                    "Maven dependency:build-classpath falló"
+                            + (isolatedM2 ? " (repo aislado .fasttest/m2)" : " (repo Maven del usuario)")
+                            + ":\n"
+                            + r.combined()
+                            + "\nPista: comprueba `mvn -v`, JAVA_HOME y que el pom resuelva deps."
+                            + (isolatedM2
+                                    ? ""
+                                    : " Si tu ~/.m2 está corrupto: `fasttest init --isolated-m2`."));
         }
         if (!Files.isRegularFile(outFile)) {
             throw new FtException("Maven no generó classpath.txt");
@@ -72,12 +94,32 @@ public final class ClasspathService {
         try {
             String raw = Files.readString(outFile, StandardCharsets.UTF_8);
             if (ProjectState.splitClasspath(raw).isEmpty()) {
-                throw new FtException("classpath vacío; descarga deps del proyecto primero");
+                throw new FtException(
+                        "classpath vacío; descarga deps del proyecto primero"
+                                + " (p.ej. `mvn -q dependency:resolve -DincludeScope=test`)");
             }
         } catch (IOException e) {
             throw new FtException("no se pudo leer classpath.txt", e);
         }
         return outFile;
+    }
+
+    public static boolean useIsolatedM2FromEnv() {
+        String v = System.getenv("FASTTEST_ISOLATED_M2");
+        if (v == null || v.isBlank()) {
+            return false;
+        }
+        String low = v.trim().toLowerCase();
+        return "1".equals(low) || "true".equals(low) || "yes".equals(low);
+    }
+
+    /** Descripción corta del repo usado (para logs de init). */
+    public static String describeMavenRepo(Path cache, boolean isolatedM2) {
+        if (isolatedM2) {
+            return PathsUtil.pathForTools(cache.resolve("m2")) + " (aislado)";
+        }
+        Path user = Path.of(System.getProperty("user.home"), ".m2", "repository");
+        return PathsUtil.pathForTools(user) + " (Maven del usuario; respeta settings.xml)";
     }
 
     public static Path ensureConsoleJar(Path cache) throws FtException {

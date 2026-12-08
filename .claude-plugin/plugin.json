@@ -1,9 +1,15 @@
 {
   "name": "fasttest",
-  "version": "0.1.4",
+  "displayName": "FastTest",
+  "version": "0.1.5",
   "description": "Ejecuta tests Java/JUnit sin Maven en el ciclo (java -jar). Salida JSON corta para Claude Code.",
   "author": {
     "name": "Carlos Rey Silva",
     "year": "2026"
-  }
+  },
+  "homepage": "https://github.com/carlos1811/fasttest",
+  "repository": "https://github.com/carlos1811/fasttest",
+  "license": "MIT",
+  "keywords": ["java", "junit", "testing", "maven", "claude-code"],
+  "icon": "./.claude-plugin/icon.png"
 }

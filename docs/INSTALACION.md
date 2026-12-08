@@ -4,7 +4,7 @@
 
 ## 1. Requisitos previos
 
-1. **JDK 21 o superior**  
+1. **JDK 25 o superior**  
    - Comprueba: `java -version` y `javac -version`  
    - Recomendado: variable de entorno `JAVA_HOME` apuntando al JDK (no solo al JRE).
 
@@ -26,7 +26,7 @@ mvn -q package
 Artefacto:
 
 ```text
-target/fasttest-0.1.0.jar
+target/fasttest-0.1.5.jar
 ```
 
 ## 3. Cómo invocarlo (sin .exe)
@@ -34,25 +34,25 @@ target/fasttest-0.1.0.jar
 ### Opción A — scripts
 
 ```powershell
-.\bin\fasttest.cmd help
-.\bin\fasttest.ps1 status --project .\fixtures\demo-java
+.\scripts\fasttest.cmd help
+.\scripts\fasttest.ps1 status --project .\fixtures\demo-java
 ```
 
 Añadir al PATH de usuario (opcional):
 
 ```powershell
-# Ejemplo: carpeta bin del clone
+# Ejemplo: carpeta scripts del clone
 [Environment]::SetEnvironmentVariable(
   "Path",
-  $env:Path + ";D:\Desde-C\Projects\fasttest\bin",
+  $env:Path + ";D:\Desde-C\Projects\fasttest\scripts",
   "User")
 ```
 
 ### Opción B — java -jar
 
 ```powershell
-java -jar target\fasttest-0.1.0.jar init --project C:\mi\proyecto
-java -jar target\fasttest-0.1.0.jar run com.mi.MiTest --json
+java -jar target\fasttest-0.1.5.jar init --project C:\mi\proyecto
+java -jar target\fasttest-0.1.5.jar run com.mi.MiTest --json
 ```
 
 ## 4. Inicializar un proyecto Java
@@ -65,10 +65,17 @@ fasttest init
 
 Esto crea `.fasttest/` con:
 
-- `classpath.txt` — deps de test
+- `classpath.txt` — deps de test (resueltas con el **`.m2` del usuario** por defecto)
 - `project.json` — metadatos
-- `m2/` — repo Maven local de FastTest (evita problemas con `.m2` del usuario)
 - `junit-platform-console-standalone-*.jar`
+
+Si tu `~/.m2` está corrupto o con junctions raros:
+
+```powershell
+fasttest init --isolated-m2
+```
+
+(eso sí usa `.fasttest/m2/`; también vale `FASTTEST_ISOLATED_M2=1`).
 
 Si cambias el `pom.xml`, vuelve a ejecutar `init`.
 
@@ -81,7 +88,7 @@ Copia o clona el repo y ejecuta `mvn package`.
 
 | Síntoma | Qué hacer |
 |---------|-----------|
-| `no se encontró un JDK con javac` | Define `JAVA_HOME` a un JDK 21+ |
+| `no se encontró un JDK con javac` | Define `JAVA_HOME` a un JDK 25+ |
 | `no se encontró Maven` | Instala Maven o define `MAVEN_HOME` |
 | `pom.xml cambió` | `fasttest init` de nuevo |
 | Antivirus | No hay `.exe` propio; `java -jar` y scripts `.cmd`/`.ps1` |

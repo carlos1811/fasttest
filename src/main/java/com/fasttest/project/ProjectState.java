@@ -19,7 +19,7 @@ public final class ProjectState {
 
     public String projectRoot;
     public String javaHome;
-    /** Feature release del pom (p.ej. 21) para pasar `--release` a javac. Puede ser null en caches viejas. */
+    /** Feature release del pom (p.ej. 25) para pasar `--release` a javac. Puede ser null en caches viejas. */
     public Integer javaRelease;
     public String pomHash;
     public String classpathFile;
