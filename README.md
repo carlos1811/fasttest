@@ -29,21 +29,21 @@ Dentro de Claude Code:
 
 ```text
 /plugin marketplace add carlos1811/fasttest
-/plugin install fasttest@carlos-rey-fasttest
+/plugin install fasttest@crs-fasttest
 ```
 
 O desde la shell:
 
 ```powershell
 claude plugin marketplace add carlos1811/fasttest
-claude plugin install fasttest@carlos-rey-fasttest
+claude plugin install fasttest@crs-fasttest
 ```
 
 Actualizar a una versión nueva:
 
 ```powershell
-claude plugin marketplace update carlos-rey-fasttest
-claude plugin update fasttest@carlos-rey-fasttest
+claude plugin marketplace update crs-fasttest
+claude plugin update fasttest@crs-fasttest
 ```
 
 El plugin incluye `dist/fasttest.jar` (no hace falta compilar ni tener Maven en el PATH para usarlo).

@@ -14,7 +14,7 @@ Que Claude, al crear o modificar un test, lo ejecute **sin** `mvn test` y reciba
 
 ```powershell
 claude plugin marketplace add carlos1811/fasttest
-claude plugin install fasttest@carlos-rey-fasttest
+claude plugin install fasttest@crs-fasttest
 ```
 
 ## Cargar el plugin (sesión local)

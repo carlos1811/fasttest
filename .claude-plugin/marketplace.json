@@ -1,5 +1,5 @@
 {
-  "name": "carlos-rey-fasttest",
+  "name": "crs-fasttest",
   "description": "Marketplace de FastTest: tests Java/JUnit rápidos para Claude Code (sin Maven en el ciclo).",
   "owner": {
     "name": "Carlos Rey Silva"
