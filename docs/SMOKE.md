@@ -27,8 +27,10 @@ Simula un cwd temporal (harness), llama:
 - `run` **sin init previo y con target limpio** (auto init) sobre:
   - `fixtures/demo-openapi`: codegen OpenAPI en `generate-sources`
   - `fixtures/demo-lombok`: Lombok + MapStruct en `annotationProcessorPaths`, release 17, `mvnw`
-  - `fixtures/demo-surefire`: JUnit 6, `argLine` con agente de Mockito, `systemPropertyVariables`,
+  - `fixtures/demo-surefire`: JUnit 6, `argLine` con agente de Mockito, `@{prop}` con varios
+    `--add-opens`/`--add-exports` (troceados, no un solo argv), `systemPropertyVariables`,
     `environmentVariables` y lectura de ficheros relativos a la raíz del proyecto
+  - Auditoría argLine: `scripts/audit-argline.ps1` (unit + JVM @argfile + caché legacy ~950 chars)
   - `fixtures/demo-multi/app`: módulo de un reactor que depende de `core` sin instalar
 - `run --affected` tras un build limpio (debe ejecutar 0 tests)
 

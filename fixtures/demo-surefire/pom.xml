@@ -13,6 +13,9 @@
     <maven.compiler.release>21</maven.compiler.release>
     <!-- JaCoCo la rellena cuando está activo; vacía para que @{argLine} no quede literal -->
     <argLine></argLine>
+    <!-- Varias flags en una propiedad (estilo proyectos reales ~cientos de chars):
+         FastTest debe trocearlas (si no → Unrecognized option). -->
+    <fasttest.addOpens>--add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.lang.invoke=ALL-UNNAMED --add-opens java.base/java.lang.reflect=ALL-UNNAMED --add-opens java.base/java.io=ALL-UNNAMED --add-opens java.base/java.net=ALL-UNNAMED --add-opens java.base/java.nio=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED --add-opens java.base/java.util.concurrent=ALL-UNNAMED --add-exports java.base/sun.nio.ch=ALL-UNNAMED</fasttest.addOpens>
   </properties>
 
   <dependencies>
@@ -49,7 +52,9 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.5.6</version>
         <configuration>
-          <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Xshare:off</argLine>
+          <!-- @{fasttest.addOpens}: late-eval como JaCoCo; Maven no lo expande en effective-pom.
+               FastTest debe resolver la propiedad y trocear las flags (si no → Unrecognized option). -->
+          <argLine>@{argLine} @{fasttest.addOpens} -javaagent:${org.mockito:mockito-core:jar} -Xshare:off</argLine>
           <systemPropertyVariables>
             <app.env>test</app.env>
           </systemPropertyVariables>

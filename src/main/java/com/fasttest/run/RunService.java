@@ -11,6 +11,7 @@ import com.fasttest.util.FtException;
 import com.fasttest.util.OutputSanitizer;
 import com.fasttest.util.PathsUtil;
 import com.fasttest.util.ProcessUtil;
+import com.fasttest.util.SurefireConfig;
 import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -196,9 +197,12 @@ public final class RunService {
         ClassFileUtil.deleteTree(reportsDir);
 
         // Igual que surefire: argLine, -Dbasedir y systemPropertyVariables antes del main.
-        List<String> jvmArgs = new ArrayList<>();
-        if (state.testJvmArgs != null) {
-            jvmArgs.addAll(state.testJvmArgs);
+        // expandJvmArgs re-trocea cachés viejas donde ${prop} con varios --add-opens
+        // quedó como un solo argv (Unrecognized option).
+        List<String> jvmArgs = new ArrayList<>(SurefireConfig.expandJvmArgs(state.testJvmArgs));
+        String argLineSanity = SurefireConfig.sanityCheckJvmArgs(jvmArgs);
+        if (argLineSanity != null) {
+            throw new FtException(argLineSanity + "; borra .fasttest y vuelve a ejecutar (re-init)");
         }
         jvmArgs.add("-Dbasedir=" + state.projectRoot);
         if (state.testSystemProperties != null) {

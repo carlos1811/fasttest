@@ -6,7 +6,7 @@
 
   <groupId>com.fasttest</groupId>
   <artifactId>fasttest</artifactId>
-  <version>0.2.1</version>
+  <version>0.2.2</version>
   <description>FastTest — ejecución rápida de tests Java/JUnit sin Maven en el ciclo (para Claude Code)</description>
 
   <properties>
@@ -28,6 +28,12 @@
       <version>1.11.4</version>
       <scope>provided</scope>
     </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -36,6 +42,11 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
         <version>3.13.0</version>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.2</version>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>

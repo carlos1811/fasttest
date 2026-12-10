@@ -28,6 +28,28 @@ class GreetingServiceTest {
     }
 
     @Test
+    void addOpensFromPropertyAreAppliedAsSeparateJvmArgs() {
+        // Si @{fasttest.addOpens} se pasara como un solo argv, la JVM ni arrancaría.
+        var input = ManagementFactory.getRuntimeMXBean().getInputArguments();
+        assertTrue(
+                input.stream().anyMatch(a -> a.contains("java.base/java.lang=ALL-UNNAMED")),
+                "falta --add-opens java.base/java.lang; input=" + input);
+        assertTrue(
+                input.stream().anyMatch(a -> a.contains("java.base/java.util=ALL-UNNAMED")),
+                "falta --add-opens java.base/java.util; input=" + input);
+        assertTrue(
+                input.stream().anyMatch(a -> a.contains("java.base/java.util.concurrent=ALL-UNNAMED")),
+                "falta --add-opens java.base/java.util.concurrent; input=" + input);
+        assertTrue(
+                input.stream().anyMatch(a -> a.contains("sun.nio.ch=ALL-UNNAMED")),
+                "falta --add-exports sun.nio.ch; input=" + input);
+        // Ningún argv debe seguir siendo un blob con varias flags.
+        assertTrue(
+                input.stream().noneMatch(a -> a.contains(" --add-opens ") || a.contains(" --add-exports ")),
+                "hay un argv con varias opciones JVM pegadas; input=" + input);
+    }
+
+    @Test
     void surefireSystemPropertiesAndEnvironment() {
         assertEquals("test", System.getProperty("app.env"));
         assertEquals("on", System.getenv("FASTTEST_DEMO"));
