@@ -228,7 +228,7 @@ public record SurefireConfig(
     }
 
     /** Separa por espacios respetando comillas dobles (estilo Surefire CommandLineUtils). */
-    static List<String> tokenize(String s) {
+    public static List<String> tokenize(String s) {
         List<String> out = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
         boolean quoted = false;

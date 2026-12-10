@@ -36,7 +36,12 @@
 Medido en 0.2.0 (`demo-java`, compilación al día): ~0,6 s FastTest, ~1,3 s arranque JVM de tests +
 launcher, ~0,4 s tests. AppCDS no sirve (no admite directorios en el classpath).
 
+Contabilidad-empresa (orientativo): Mockito 2× más rápido; Spring ~17 %; tras recompilar ~1,6×.
+Maven gana si se lanzan **N `fasttest run`** (N JVM/contextos Spring) frente a **un** `mvn -Dtest=A,B,C`.
+Mitigación actual: un `run` con varias clases o `--affected` (1 JVM). Siguiente salto: daemon.
+
 - [ ] JVM residente + ClassLoader por generación (solo si el aislamiento compensa)
+- [x] Skill: agrupar clases en un `run`; `FASTTEST_TEST_JAVA_OPTS`
 - [ ] Métricas comparativas vs `mvn test`
 
 ## Más adelante

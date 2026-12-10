@@ -36,6 +36,7 @@ Windows, si `java` &lt; 17 o no está en PATH:
 | Anidadas: `Outer$Inner` o `Outer.Inner` | Se resuelven al nombre binario |
 | Siempre `--json` | Claude lee `ok` / `failures` / `location` (JSON compacto; en OK sin `raw_summary`) |
 | No llames `init` a mano | `run` lo hace solo cuando hace falta |
+| **Varias clases = UN solo `run`** | `run ATest BTest CTest --project … --json` → **1 JVM**. Tres `run` seguidos = 3 JVM (Spring x3; Maven gana) |
 
 Diagnóstico:  
 `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" doctor --project "D:/ruta/absoluta"`
@@ -50,9 +51,17 @@ Diagnóstico:
    - `fasttest` / `junit-console`: arregla pom/args/entorno; **no** repitas el mismo comando en bucle
    - Mira también `warning` (`reinit: …`) y `version`
 4. Corrige y repite.
-5. Al cerrar la tarea:  
+5. Si hay que validar **varias** clases a la vez (o al cerrar con más de un test tocado), **un solo comando** con todas:
+   `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" run ATest BTest CTest --project "D:/ruta" --json`
+6. Alternativa al cerrar:  
    `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" run --affected --project "D:/ruta" --json`  
-   (`tests_found: 0` = nada pendiente)
+   (`tests_found: 0` = nada pendiente; también es **1 JVM** para todas las afectadas)
+
+### Velocidad (frente a Maven)
+
+- Mockito / suites cortas: FastTest suele ganar (sin arrancar Maven).
+- Spring: el coste gordo es el contexto; **1 `run` con N clases ≈ 1 fork de surefire**. N `run` = N contextos.
+- No lances un `run` por clase “para ir viendo”: agrupa.
 
 ## Motor (para interpretar)
 

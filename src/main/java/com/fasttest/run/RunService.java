@@ -228,6 +228,8 @@ public final class RunService {
             throw new FtException(argLineSanity + "; borra .fasttest y vuelve a ejecutar (re-init)");
         }
         validateAgentJars(jvmArgs);
+        // Opcional: FASTTEST_TEST_JAVA_OPTS="-XX:TieredStopAtLevel=1" (suites cortas; Spring largo puede ir peor).
+        prependTestJavaOpts(jvmArgs);
         jvmArgs.add("-Dbasedir=" + state.projectRoot);
         if (state.testSystemProperties != null) {
             state.testSystemProperties.forEach((k, v) -> jvmArgs.add("-D" + k + "=" + v));
@@ -344,6 +346,17 @@ public final class RunService {
     }
 
     /** Falla pronto si un -javaagent apunta a un jar que ya no está (p.ej. limpia de ~/.m2). */
+    private static void prependTestJavaOpts(List<String> jvmArgs) {
+        String raw = System.getenv("FASTTEST_TEST_JAVA_OPTS");
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        List<String> extra = SurefireConfig.expandJvmArgs(SurefireConfig.tokenize(raw.trim()));
+        if (!extra.isEmpty()) {
+            jvmArgs.addAll(0, extra);
+        }
+    }
+
     private static void validateAgentJars(List<String> jvmArgs) throws FtException {
         for (String a : jvmArgs) {
             if (a == null) {

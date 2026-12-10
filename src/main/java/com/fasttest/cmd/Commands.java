@@ -254,13 +254,15 @@ public final class Commands {
                   fasttest init --isolated-m2
                   fasttest run com.example.UserServiceTest --json
                   fasttest run UserServiceTest::shouldFind OrderTest --json
+                  fasttest run ATest BTest CTest --json
                   fasttest run "com.example.billing.*" --json
                   fasttest run --affected --json
 
                 Método: preferir Clase::metodo (seguro en PowerShell/Bash). Clase#metodo solo entre comillas.
                   Parametrizados/sobrecarga: FastTest ejecuta la clase entera si no puede tipar el método.
                 Paquete: "paquete.*". Glob de clase: "FtPrueba*". Anidadas: Outer$Inner o Outer.Inner.
-                Harness: --project con ruta absoluta.
+                Varias clases: un solo run (1 JVM). Tres run = tres JVM (caro con Spring).
+                Harness: --project con ruta absoluta. Opts extra JVM tests: FASTTEST_TEST_JAVA_OPTS.
                 --affected: tests cambiados y los que usan clases main cambiadas desde el
                   último --affected en verde.
                 Multi-módulo: --project con el módulo; init usa la raíz del reactor (-pl -am).
