@@ -74,7 +74,8 @@ public final class Commands {
         System.out.println("  java: " + s.javaHome());
         System.out.println("  java_version: " + PathsUtil.readJavaVersion(s.javaHome()));
         if (s.javaRelease() != null) {
-            System.out.println("  java_release: " + s.javaRelease() + " (--release en javac)");
+            System.out.println("  java_release: " + s.javaRelease()
+                    + " (javac --release; vale cualquier JDK " + s.javaRelease() + "+)");
         } else {
             System.out.println("  java_release: (no detectado en pom; javac sin --release)");
         }
@@ -123,12 +124,13 @@ public final class Commands {
             }
         }
         if (targets.isEmpty() && !affected) {
-            throw new FtException("uso: fasttest run <Clase|Clase#metodo|paquete.*>... [--affected] [--json] [--project ruta]");
+            throw new FtException("uso: fasttest run <Clase|Clase::metodo|paquete.*>... [--affected] [--json] [--project ruta]");
         }
         String target = targets.isEmpty() ? "--affected" : String.join(" ", targets);
-        Path root = PathsUtil.resolveProjectRoot(projectOpt);
         TestReport report;
         try {
+            // resolveProjectRoot también aquí: en harness sin --project el error debe ser JSON.
+            Path root = PathsUtil.resolveProjectRoot(projectOpt);
             report = RunService.run(root, targets, affected);
         } catch (FtException e) {
             if (!json) {
@@ -227,14 +229,15 @@ public final class Commands {
                 FastTest %s - tests Java/JUnit sin Maven en el ciclo
 
                 Timeout: run corta a los 4m 30s.
-                JDK: FastTest arranca con Java 17+; para el proyecto usa FASTTEST_JAVA_HOME,
-                     JAVA_HOME o un JDK instalado >= release del pom (fijado en init).
+                JDK: FastTest arranca con 17+. El proyecto usa un JDK >= release del pom
+                     (17/21/25: el más nuevo vale para releases menores vía --release).
+                     Orden: FASTTEST_JAVA_HOME, JAVA_HOME, JDK en ejecución, instalados.
                 Maven (solo init): mvnw del proyecto, MAVEN_HOME, PATH o FASTTEST_MVN.
                 Lombok/MapStruct: annotationProcessorPaths del pom -> -processorpath.
 
                 Uso:
                   fasttest init [--project ruta] [--isolated-m2] [--no-generate]
-                  fasttest run <Clase|Clase#metodo|paquete.*>... [--affected] [--json] [--project ruta]
+                  fasttest run <Clase|Clase::metodo|paquete.*>... [--affected] [--json] [--project ruta]
                   fasttest status [--json] [--project ruta]
                   fasttest doctor [--json] [--project ruta]
 
@@ -242,10 +245,12 @@ public final class Commands {
                   fasttest init
                   fasttest init --isolated-m2
                   fasttest run com.example.UserServiceTest --json
-                  fasttest run UserServiceTest#shouldFind OrderTest --json
+                  fasttest run UserServiceTest::shouldFind OrderTest --json
                   fasttest run "com.example.billing.*" --json
                   fasttest run --affected --json
 
+                Método: preferir Clase::metodo (seguro en PowerShell/Bash). Clase#metodo solo entre comillas.
+                Paquete: siempre "paquete.*" entre comillas. Harness: --project con ruta absoluta.
                 --affected: tests cambiados y los que usan clases main cambiadas desde el
                   último --affected en verde.
                 Multi-módulo: --project con el módulo; init usa la raíz del reactor (-pl -am).

@@ -106,13 +106,14 @@ final class DoctorService {
                 ? Path.of(userHome)
                 : Path.of(System.getProperty("user.home"), ".m2");
         Path dists = base.resolve("wrapper").resolve("dists");
-        if (Files.exists(dists, LinkOption.NOFOLLOW_LINKS) && !Files.exists(dists)) {
-            return new Check("wrapper_dists", "warn", dists + " es un enlace roto: mvnw fallará al descargar"
-                    + " Maven. Arréglalo o define MAVEN_USER_HOME con una carpeta escribible.");
-        }
-        Path probe = Files.isDirectory(dists) ? dists : base;
-        if (Files.isDirectory(probe) && !Files.isWritable(probe)) {
-            return new Check("wrapper_dists", "warn", probe + " no es escribible (mvnw no podrá descargar Maven)");
+        Path writeProbe = dists.resolve("fasttest-write-probe");
+        try {
+            Files.createDirectories(writeProbe);
+            Files.deleteIfExists(writeProbe);
+        } catch (Exception e) {
+            return new Check("wrapper_dists", "warn", dists + " no es escribible (enlace a ruta inexistente"
+                    + " o sin permiso). FastTest usará un MAVEN_USER_HOME temporal al lanzar mvnw;"
+                    + " o define MAVEN_USER_HOME tú mismo.");
         }
         return new Check("wrapper_dists", "ok", dists.toString());
     }

@@ -1,49 +1,68 @@
 ---
 name: fasttest
-description: Ejecuta tests Java/JUnit de proyectos Maven en segundos (javac incremental + JUnit, sin Maven en el ciclo). Úsalo siempre que haya que ejecutar, lanzar o comprobar tests Java (una clase, un método, un paquete o los afectados por tus cambios) en lugar de mvn test, ./mvnw test o mvn -Dtest=... Run Java/JUnit tests fast instead of mvn test.
-allowed-tools: Bash(java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" *), Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/fasttest.sh" *)
+description: Ejecuta tests Java/JUnit de proyectos Maven en segundos (javac incremental + JUnit, sin Maven en el ciclo). Úsalo siempre que haya que implementar, crear, modificar, ejecutar, lanzar o comprobar tests Java (una clase, un método, un paquete o los afectados) en lugar de mvn test, ./mvnw test o mvn -Dtest=... También cuando el usuario diga harness, --project o FastTest. Run Java/JUnit tests fast instead of mvn test.
+allowed-tools: Bash(java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" *), Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/fasttest.sh" *), Bash("${CLAUDE_PLUGIN_ROOT}/scripts/fasttest.cmd" *)
 ---
 
 # FastTest: tests Java sin Maven en el ciclo
 
-## Comando
+## Flujo harness (el más habitual con Claude)
 
-El JAR viene dentro del plugin. Úsalo **siempre** con esta forma exacta (ruta entre comillas, sin `cd` previo):
+1. El **cwd** puede ser el harness (sin `pom.xml`) o el propio repo Maven.
+2. Localiza el directorio Maven bajo prueba (el que tiene `pom.xml`; en multi-módulo, el módulo con los tests).
+3. Ejecuta **siempre** con la herramienta **Bash** (no PowerShell): así aplica `allowed-tools` y no pide permiso extra.
+4. `--project` = **ruta absoluta** de ese Maven. Si el Environment ya es ese directorio, usa esa misma ruta absoluta (no `.` relativo).
 
 ```bash
-java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" run <objetivo>... --project "<raíz Maven absoluta>" --json
+java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" run "NombreTest" --project "D:/ruta/absoluta/al/modulo" --json
 ```
 
-- **No** escribas `fasttest` a secas ni hagas `cd` al proyecto: pasa siempre `--project` con la ruta absoluta del directorio que tiene el `pom.xml` (en multi-módulo, el módulo con los tests).
-- Objetivos (varios en el mismo `run`, una sola JVM): `com.x.FooTest`, `FooTest` (nombre simple), `FooTest#metodo`, `"com.x.billing.*"` (paquete). Todos los tests del módulo: el paquete raíz, p.ej. `"com.x.*"`.
-- `run` hace `init` solo cuando hace falta (primera vez, cambio de `pom.xml`/contrato/módulo hermano, `mvn clean`): esa vez tarda unos segundos más y aparece `auto init: …` en `warning`. No hace falta lanzar `init` antes.
-- Si `java` no existe o es < 17 (`UnsupportedClassVersionError`): `bash "${CLAUDE_PLUGIN_ROOT}/scripts/fasttest.sh" run …` (usa `JAVA_HOME`).
-- Problemas de entorno (JDK, Maven, caché): `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" doctor --project "<ruta>"`.
+Windows, si `java` &lt; 17 o no está en PATH:
 
-## Ciclo
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/fasttest.cmd" run "NombreTest" --project "D:/ruta/absoluta/al/modulo" --json
+```
 
-1. Tras crear o editar un test o el código que prueba, ejecuta esa clase (o método).
-2. Si `ok=false`, lee `failures[]`:
-   - Fallo de test: `message`, `location` (`src/test/java/…/FooTest.java:42`) y `trace` recortada al código del proyecto. Ve directo a `location`.
-   - `display_name=compile`: error de `javac` en el código.
-   - `display_name=fasttest`: fallo de herramienta/Maven (pom, contrato, `.m2`). El mensaje trae una pista: **arregla la causa**, no repitas el mismo `run` en bucle.
-3. Corrige y repite.
-4. Antes de dar la tarea por terminada:
-   `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" run --affected --project "<ruta>" --json`
-   ejecuta los tests cambiados y los que usan clases cambiadas desde el último `--affected` en verde. `tests_found: 0` = nada pendiente.
+### Checklist anti-fallo (léelo antes del primer run)
 
-## Qué hace el motor (para interpretar resultados)
+| Regla | Por qué |
+|-------|---------|
+| Bash + `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar"` | El skill solo autoriza ese patrón |
+| `--project` absoluto siempre | En harness el cwd ≠ Maven; sin esto falla el init |
+| Nunca `cd` al proyecto ni `fasttest` a secas | No está en el PATH del plugin |
+| Método: `Clase::metodo` | `#` es comentario en shell; `::` no |
+| Paquete: `"com.x.*"` entre comillas | Si no, el shell expande `*` |
+| Siempre `--json` | Claude lee `ok` / `failures` / `location` |
+| No llames `init` a mano | `run` lo hace solo cuando hace falta |
 
-- Elige el JDK según el `pom.xml` (FastTest solo necesita Java 17+ para arrancar) y compila con `javac --release`.
-- Recompila lo cambiado y las clases que dependen de ello; Lombok/MapStruct y código generado (OpenAPI, JAXB) incluidos.
-- La JVM de tests replica surefire: `argLine` (agente de Mockito…), `systemPropertyVariables`, `environmentVariables` y cwd = raíz del proyecto.
-- **No edites código generado** (`target/generated-sources`): cambia el contrato `.yaml` o el pom y vuelve a lanzar `run`.
-- Multi-módulo: los módulos de los que depende entran ya compilados por Maven en el `init`; si cambias uno, el siguiente `run` lo recompila solo.
-- Timeout de un `run`: 4m 30s.
+Diagnóstico:  
+`java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" doctor --project "D:/ruta/absoluta"`
 
-## Cuándo sí usar Maven
+## Ciclo al implementar código
 
-- Build completo, empaquetado o ejecutar los tests de todos los módulos a la vez.
-- Si el usuario pide Maven explícitamente.
+1. Escribes/editas código o test.
+2. `run` de la clase de test tocada (o `Clase::metodo`).
+3. Si `ok=false` → `failures[]`:
+   - test: ve a `location` (`src/test/java/…:línea`)
+   - `compile`: error de javac
+   - `fasttest` / `junit-console`: arregla pom/args/entorno; **no** repitas el mismo comando en bucle
+4. Corrige y repite.
+5. Al cerrar la tarea:  
+   `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" run --affected --project "D:/ruta" --json`  
+   (`tests_found: 0` = nada pendiente)
 
-Si `${CLAUDE_PLUGIN_ROOT}` aparece literal (skill copiado fuera del plugin): `java -jar <clone de FastTest>/dist/fasttest.jar …`.
+## Motor (para interpretar)
+
+- FastTest arranca con Java 17/21/25+. El proyecto usa un JDK ≥ `release` del pom (`javac --release`); si `JAVA_HOME` es más viejo que el pom, elige solo otro JDK instalado adecuado
+- Recompila lo cambiado + dependientes; Lombok/MapStruct/OpenAPI
+- Paridad surefire: `argLine`, props, env, cwd = raíz del `--project`
+- Recursos desde `src/test/resources` y `src/main/resources`
+- Multi-módulo: init `-pl -am`; cambio en hermano → re-init en el siguiente run
+- Timeout: 4m 30s
+
+## Cuándo sí Maven
+
+Build completo, empaquetado, todos los módulos, o si el usuario lo pide explícitamente.
+
+Si `${CLAUDE_PLUGIN_ROOT}` aparece literal (skill fuera del plugin):  
+`java -jar <clone>/dist/fasttest.jar …`

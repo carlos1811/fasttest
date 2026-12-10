@@ -51,6 +51,22 @@ Claude lo usa solo cuando hay que ejecutar tests Java: el skill le da permiso pa
 (sin pedir aprobación en cada run) y le indica pasar `--project` con la raíz Maven.  
 Comprobar portabilidad: `.\scripts\smoke-harness.ps1` (ver [docs/SMOKE.md](docs/SMOKE.md)).
 
+### Uso desde un harness (cwd ≠ repo Maven)
+
+1. Instala el plugin (arriba). Puede ser a nivel usuario o solo en el harness:
+   `claude plugin install fasttest@crs-fasttest --scope project` (desde la carpeta del harness).
+2. Abre Claude **en el harness**.
+3. Pide implementar / ejecutar tests con FastTest. Claude debe lanzar (vía Bash):
+
+```text
+java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" run "MiTest" --project "D:/ruta/absoluta/del/modulo" --json
+```
+
+`--project` es la raíz del `pom.xml` bajo prueba (módulo con tests), no el harness.  
+Método: `Clase::metodo`. Paquete: `"com.x.*"`. Si fallara el entorno: `… doctor --project "…"`.
+
+Si antes tenías `fasttest@carlos-rey-fasttest`, desinstálalo y vuelve a instalar `fasttest@crs-fasttest`.
+
 ## Instalación rápida (motor Java)
 
 ```powershell

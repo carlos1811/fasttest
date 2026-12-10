@@ -15,6 +15,14 @@ public final class FastTestMain {
     public static void main(String[] args) {
         System.setOut(new AsciiPrintStream(new FileOutputStream(FileDescriptor.out)));
         System.setErr(new AsciiPrintStream(new FileOutputStream(FileDescriptor.err)));
+        int runtime = Runtime.version().feature();
+        if (runtime < 17) {
+            System.err.println("error: FastTest necesita Java 17+ para arrancar (ahora: "
+                    + runtime + " @ " + System.getProperty("java.home")
+                    + "). Usa java/JAVA_HOME 17, 21 o 25+; el JDK del proyecto se elige aparte"
+                    + " según el release del pom.");
+            System.exit(1);
+        }
         try {
             int code = Commands.dispatch(args);
             System.exit(code);

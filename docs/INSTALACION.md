@@ -30,6 +30,22 @@ mvn -q package
 
 Artefacto: `target/fasttest-0.2.0.jar`, que `package` copia también a `dist/fasttest.jar` (el que usa el plugin).
 
+## 2b. Plugin en un harness + Claude
+
+Escenario: el directorio donde abres Claude es el **harness**; el código Maven está en otra ruta.
+
+```powershell
+cd D:\ruta\al\harness
+claude plugin marketplace add carlos1811/fasttest
+claude plugin install fasttest@crs-fasttest --scope project   # o sin --scope = usuario
+claude   # o abre la sesión en ese directorio
+```
+
+En la conversación: “implementa X y ejecuta los tests con FastTest”.  
+Claude debe usar el JAR del plugin y `--project` con la ruta **absoluta** del módulo Maven (donde está el `pom.xml` de los tests). El skill del plugin lo exige; no hace falta clonar FastTest en el harness.
+
+Si el harness **sí** tiene `pom.xml` (el propio repo es Maven), `--project` sigue siendo la ruta absoluta de ese directorio (la del Environment / working directory).
+
 ## 3. Cómo invocarlo (sin .exe)
 
 ### Opción A — scripts

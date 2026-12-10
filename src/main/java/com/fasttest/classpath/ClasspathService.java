@@ -336,7 +336,52 @@ public final class ClasspathService {
         String inherited = System.getenv("PATH");
         env.put("PATH", javaHome.resolve("bin") + (PathsUtil.isWindows() ? ";" : ":")
                 + (inherited == null ? "" : inherited));
+        // mvnw escribe en ~/.m2/wrapper/dists; un junction/symlink roto hace NoSuchFileException.
+        if (looksLikeWrapper(cmd) && needsAltMavenUserHome()) {
+            Path alt = Path.of(System.getProperty("java.io.tmpdir"), "fasttest-mvnw-home");
+            try {
+                Files.createDirectories(alt);
+                env.put("MAVEN_USER_HOME", PathsUtil.pathForTools(alt));
+            } catch (IOException ignored) {
+            }
+        }
         return ProcessUtil.run(cmd, new ProcessUtil.PathWork(project), env, MAVEN_TIMEOUT_MS);
+    }
+
+    private static boolean looksLikeWrapper(List<String> cmd) {
+        for (String c : cmd) {
+            // No usar Path.of: en Windows "g:a:v:goal" (Maven) lanza IllegalArgumentException por ':'.
+            String n = c.replace('\\', '/');
+            int slash = n.lastIndexOf('/');
+            if (slash >= 0) {
+                n = n.substring(slash + 1);
+            }
+            n = n.toLowerCase(Locale.ROOT);
+            if (n.equals("mvnw") || n.equals("mvnw.cmd") || n.equals("mvnw.bat")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * true si no se puede escribir bajo ~/.m2/wrapper/dists. En Windows un junction a una ruta
+     * inexistente (p.ej. C:\Desde-C\...) hace que {@code exists} diga true pero
+     * {@code createDirectories} falle con NoSuchFileException — típico al usar mvnw.
+     */
+    private static boolean needsAltMavenUserHome() {
+        if (System.getenv("MAVEN_USER_HOME") != null && !System.getenv("MAVEN_USER_HOME").isBlank()) {
+            return false;
+        }
+        Path dists = Path.of(System.getProperty("user.home"), ".m2", "wrapper", "dists");
+        Path probe = dists.resolve("fasttest-write-probe");
+        try {
+            Files.createDirectories(probe);
+            Files.deleteIfExists(probe);
+            return false;
+        } catch (IOException e) {
+            return true;
+        }
     }
 
     /** Contenido de {@code .mvn/jvm.config} del proyecto o de un padre (Maven lo suma a MAVEN_OPTS). */
@@ -388,6 +433,11 @@ public final class ClasspathService {
             hints.add("El generador OpenAPI no encuentra el contrato: revisa <inputSpec> en el pom. Las"
                     + " rutas relativas se resuelven desde el pom de ESTE proyecto (--project), no desde"
                     + " el harness.");
+        }
+        if (low.contains("nosuchfileexception") && (low.contains("wrapper") || low.contains("dists"))) {
+            hints.add("mvnw no puede escribir en ~/.m2/wrapper/dists (enlace roto o sin permiso)."
+                    + " FastTest debería usar un MAVEN_USER_HOME temporal; si sigue fallando,"
+                    + " define MAVEN_USER_HOME a una carpeta escribible o usa FASTTEST_MVN con un mvn.cmd real.");
         }
         if (hints.isEmpty()) {
             hints.add("Pista: prueba `mvn -q generate-sources` en la raíz del proyecto; si ahí falla,"

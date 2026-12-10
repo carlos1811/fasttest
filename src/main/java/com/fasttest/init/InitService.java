@@ -71,6 +71,18 @@ public final class InitService {
             javaRelease = PomUtil.readCompilerRelease(ReactorUtil.pomWithRelease(project, reactor));
         }
         Path javaHome = PathsUtil.findJavaHome(javaRelease);
+        List<String> warnings = new ArrayList<>();
+        String envJh = System.getenv("JAVA_HOME");
+        if (envJh != null && !envJh.isBlank() && javaRelease != null) {
+            Path envPath = Path.of(envJh.trim());
+            int envFeat = PathsUtil.isUsableJdk(envPath) ? PathsUtil.javaFeature(envPath) : 0;
+            int used = PathsUtil.javaFeature(javaHome);
+            if (envFeat > 0 && envFeat < javaRelease && used >= javaRelease) {
+                warnings.add("JAVA_HOME es JDK " + envFeat + " pero el pom pide " + javaRelease
+                        + "; se usa " + javaHome + " (JDK " + used + "). "
+                        + "Un JDK nuevo sirve para releases menores con --release.");
+            }
+        }
         String maven = ClasspathService.findMvn(project);
         Path cpFile = ClasspathService.resolveAndCache(project, cache, javaHome, isolatedM2, generate, reactor);
         List<String> cpEntries;
@@ -82,7 +94,6 @@ public final class InitService {
         String platform = ClasspathService.detectPlatformVersion(cpEntries);
         String consoleVersion = platform != null ? platform : ClasspathService.DEFAULT_CONSOLE_VERSION;
 
-        List<String> warnings = new ArrayList<>();
         Path effective = ClasspathService.effectivePomFile(cache);
         CompilerConfig compiler = CompilerConfig.fromEffectivePom(effective);
         if (!Files.isRegularFile(effective) && fileContains(pom, "annotationProcessorPaths")) {

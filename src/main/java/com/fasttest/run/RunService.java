@@ -86,11 +86,12 @@ public final class RunService {
                 selectors.add("--select-package=" + t.substring(0, t.length() - 2));
                 continue;
             }
-            int hash = t.indexOf('#');
-            String cls = resolveClassName(state, hash >= 0 ? t.substring(0, hash).trim() : t);
+            MethodTarget mt = splitMethodTarget(t);
+            String cls = resolveClassName(state, mt.classPart());
             classes.add(cls);
-            if (hash >= 0) {
-                method = t.substring(hash + 1).trim();
+            if (mt.methodPart() != null) {
+                method = mt.methodPart();
+                // JUnit Console pide FQCN#metodo; el argfile lo cita por el #.
                 selectors.add("--select-method=" + cls + "#" + method);
             } else {
                 selectors.add("--select-class=" + cls);
@@ -297,11 +298,23 @@ public final class RunService {
             }
             String name = "runtime";
             String low = msg.toLowerCase(Locale.ROOT);
+            String helpish = combined.toLowerCase(Locale.ROOT);
             if (low.contains("unsupportedclassversion")
                     || low.contains("incompatible class")
                     || low.contains("class file version")
                     || low.contains("compiled by a more recent version")) {
                 name = "bytecode/jdk mismatch";
+                msg = "Bytecode/JDK incompatible. FastTest recompila con --release del pom; "
+                        + "borra target/ y .fasttest/ o lanza de nuevo tras `fasttest init`. "
+                        + "Detalle: " + OutputSanitizer.truncate(msg.replaceAll("\\s+", " ").trim(), 240);
+            } else if (helpish.contains("--fail-if-no-tests")
+                    || helpish.contains("for more information, please refer to the junit")
+                    || (helpish.contains("usage:") && helpish.contains("consolelauncher"))) {
+                // Ayuda de JUnit Console: suele ser --select-method mal formado (argfile y '#').
+                name = "junit-console";
+                msg = "JUnit Console rechazó los selectores (salida de ayuda). "
+                        + "Prueba la clase entera o un método con Clase::metodo (sin #). "
+                        + "Detalle: " + OutputSanitizer.truncate(msg.replaceAll("\\s+", " ").trim(), 240);
             }
             parsed.failures.add(new TestReport.Failure(name, OutputSanitizer.truncate(msg, 500)));
         }
@@ -362,6 +375,32 @@ public final class RunService {
             }
         }
         return PathsUtil.findJavaHome(state.javaRelease);
+    }
+
+    /**
+     * Parte clase/método. Preferir {@code Clase::metodo} (no rompe PowerShell/Bash).
+     * {@code Clase#metodo} también vale si el shell no se come el {@code #}.
+     */
+    private record MethodTarget(String classPart, String methodPart) {}
+
+    private static MethodTarget splitMethodTarget(String t) throws FtException {
+        int colons = t.indexOf("::");
+        if (colons >= 0) {
+            String m = t.substring(colons + 2).trim();
+            if (m.isEmpty()) {
+                throw new FtException("falta el nombre del método tras `::` en `" + t + "`");
+            }
+            return new MethodTarget(t.substring(0, colons).trim(), m);
+        }
+        int hash = t.indexOf('#');
+        if (hash >= 0) {
+            String m = t.substring(hash + 1).trim();
+            if (m.isEmpty()) {
+                throw new FtException("falta el nombre del método tras `#` en `" + t + "`");
+            }
+            return new MethodTarget(t.substring(0, hash).trim(), m);
+        }
+        return new MethodTarget(t, null);
     }
 
     /** FQCN del test: tal cual si existe; si es un nombre simple, se busca bajo src/test/java. */
