@@ -26,7 +26,7 @@ public final class CompileService {
      */
     public record CompileResult(
             List<String> compiled, boolean skipped, boolean wipedStaleBytecode, String error,
-            Set<String> changedMain, Set<String> changedTest) {
+            Set<String> changedMain, Set<String> changedTest, int orphansRemoved) {
         public boolean ok() {
             return error == null;
         }
@@ -91,6 +91,8 @@ public final class CompileService {
         boolean baseline = !hasClassFiles(mainOut) && !hasClassFiles(testOut);
         List<Path> mainRoots = roots(mainSrc, state.generatedMainSources);
         List<Path> testRoots = roots(testSrc, state.generatedTestSources);
+        // .java borrado pero .class sigue → falsos fallos en --affected / classpath de tests.
+        int orphans = purgeOrphanClasses(mainRoots, mainOut) + purgeOrphanClasses(testRoots, testOut);
         List<Path> dirtyMain = new ArrayList<>();
         for (Path root : mainRoots) {
             dirtyMain.addAll(collectDirty(root, mainOut));
@@ -108,7 +110,7 @@ public final class CompileService {
             }
         }
         if (dirtyMain.isEmpty() && dirtyTest.isEmpty()) {
-            return new CompileResult(List.of(), true, wiped, null, Set.of(), Set.of());
+            return new CompileResult(List.of(), true, wiped, null, Set.of(), Set.of(), orphans);
         }
         addDependents(mainRoots, testRoots, mainOut, testOut,
                 projectRoot.resolve("target/generated-sources/annotations"), dirtyMain, dirtyTest);
@@ -148,7 +150,7 @@ public final class CompileService {
                             remaining(deadline));
             if (err != null) {
                 dirtyMain.forEach(p -> compiled.add(relativize(projectRoot, p)));
-                return new CompileResult(compiled, false, wiped, err, Set.of(), Set.of());
+                return new CompileResult(compiled, false, wiped, err, Set.of(), Set.of(), orphans);
             }
             dirtyMain.forEach(p -> compiled.add(relativize(projectRoot, p)));
         }
@@ -172,10 +174,54 @@ public final class CompileService {
                             remaining(deadline));
             dirtyTest.forEach(p -> compiled.add(relativize(projectRoot, p)));
             if (err != null) {
-                return new CompileResult(compiled, false, wiped, err, Set.of(), Set.of());
+                return new CompileResult(compiled, false, wiped, err, Set.of(), Set.of(), orphans);
             }
         }
-        return new CompileResult(compiled, false, wiped, null, changedMain, changedTest);
+        return new CompileResult(compiled, false, wiped, null, changedMain, changedTest, orphans);
+    }
+
+    /**
+     * Borra {@code .class} (y anidadas {@code Outer$Inner.class}) sin {@code .java} correspondiente.
+     * Evita ejecutar tests borrados que siguen en {@code target/test-classes}.
+     */
+    public static int purgeOrphanClasses(List<Path> srcRoots, Path outRoot) {
+        if (!Files.isDirectory(outRoot) || srcRoots == null || srcRoots.isEmpty()) {
+            return 0;
+        }
+        int removed = 0;
+        try (Stream<Path> walk = Files.walk(outRoot)) {
+            List<Path> classes = walk.filter(p -> p.toString().endsWith(".class")).toList();
+            for (Path cls : classes) {
+                String internal = outRoot.relativize(cls).toString().replace('\\', '/');
+                if (!internal.endsWith(".class")) {
+                    continue;
+                }
+                internal = internal.substring(0, internal.length() - ".class".length());
+                int dollar = internal.indexOf('$');
+                String top = dollar >= 0 ? internal.substring(0, dollar) : internal;
+                if (sourceExists(srcRoots, top)) {
+                    continue;
+                }
+                try {
+                    if (Files.deleteIfExists(cls)) {
+                        removed++;
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return removed;
+    }
+
+    private static boolean sourceExists(List<Path> srcRoots, String internalTop) {
+        String rel = internalTop + ".java";
+        for (Path root : srcRoots) {
+            if (Files.isRegularFile(root.resolve(rel))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -343,6 +389,11 @@ public final class CompileService {
             return null;
         }
         String fq = className.contains("#") ? className.substring(0, className.indexOf('#')).trim() : className.trim();
+        // Anidadas: Outer$Inner → Outer.java
+        int dollar = fq.indexOf('$');
+        if (dollar >= 0) {
+            fq = fq.substring(0, dollar);
+        }
         Path direct = testRoot.resolve(fq.replace('.', '/') + ".java");
         if (Files.isRegularFile(direct)) {
             return direct.toAbsolutePath().normalize();

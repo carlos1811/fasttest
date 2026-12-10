@@ -8,6 +8,7 @@ import com.fasttest.internal.RunStats;
 import com.fasttest.project.ProjectState;
 import com.fasttest.util.ClassFileUtil;
 import com.fasttest.util.FtException;
+import com.fasttest.util.MethodSelector;
 import com.fasttest.util.OutputSanitizer;
 import com.fasttest.util.PathsUtil;
 import com.fasttest.util.ProcessUtil;
@@ -17,8 +18,11 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
 import java.io.IOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -80,32 +84,46 @@ public final class RunService {
             state = ProjectState.load(project);
         }
 
-        // Selectores de JUnit Console: --select-class / --select-method / --select-package
+        // Primero resolvemos clases (el --select-method con tipos va tras compilar).
         List<String> selectors = new ArrayList<>();
         List<String> classes = new ArrayList<>();
+        List<String> selectorNotes = new ArrayList<>();
+        List<MethodTarget> pendingMethods = new ArrayList<>();
         String className = null;
         String method = null;
         for (String raw : targets) {
             String t = raw.trim();
-            if (t.endsWith(".*")) {
+            if (t.endsWith(".*") && !t.substring(0, t.length() - 2).contains("*")) {
                 selectors.add("--select-package=" + t.substring(0, t.length() - 2));
                 continue;
             }
             MethodTarget mt = splitMethodTarget(t);
+            if (isClassNameGlob(mt.classPart())) {
+                if (mt.methodPart() != null) {
+                    throw new FtException("no se puede combinar comodin de clase con ::metodo (`" + t
+                            + "`); usa el comodin solo o Clase::metodo");
+                }
+                List<String> matched = expandClassGlob(state, mt.classPart());
+                if (matched.isEmpty()) {
+                    throw new FtException("ninguna clase coincide con `" + mt.classPart() + "` bajo "
+                            + state.testSources);
+                }
+                for (String cls : matched) {
+                    classes.add(cls);
+                    selectors.add("--select-class=" + cls);
+                }
+                selectorNotes.add("glob `" + mt.classPart() + "` → " + matched.size() + " clase(s)");
+                continue;
+            }
             String cls = resolveClassName(state, mt.classPart());
             classes.add(cls);
             if (mt.methodPart() != null) {
                 method = mt.methodPart();
-                // JUnit Console pide FQCN#metodo; el argfile lo cita por el #.
-                selectors.add("--select-method=" + cls + "#" + method);
+                pendingMethods.add(new MethodTarget(cls, method));
             } else {
                 selectors.add("--select-class=" + cls);
             }
             className = cls;
-        }
-        if (targets.size() != 1 || selectors.get(0).startsWith("--select-package")) {
-            className = null;
-            method = null;
         }
         String target = targets.isEmpty() ? "--affected" : String.join(" ", targets);
 
@@ -125,6 +143,19 @@ public final class RunService {
         if (cre.wipedStaleBytecode()) {
             warnings.add("bytecode stale vs JDK; wiped+recompiled");
         }
+        if (cre.orphansRemoved() > 0) {
+            warnings.add("purged " + cre.orphansRemoved() + " orphan .class (fuente borrada)");
+        }
+        // Tras javac: select-method con tipos (parametrizados) o fallback a la clase.
+        for (MethodTarget pm : pendingMethods) {
+            selectors.add(resolveMethodSelector(state, pm.classPart(), pm.methodPart(), selectorNotes));
+        }
+        if (targets.size() != 1 || selectors.isEmpty() || selectors.get(0).startsWith("--select-package")
+                || selectors.size() > 1) {
+            className = null;
+            method = null;
+        }
+        warnings.addAll(selectorNotes);
         String envHome = System.getenv("JAVA_HOME");
         if (envHome != null && !envHome.isBlank()
                 && !PathsUtil.pathForTools(javaHome).equalsIgnoreCase(PathsUtil.pathForTools(Path.of(envHome)))) {
@@ -159,8 +190,14 @@ public final class RunService {
                     selectors.add("--select-class=" + t);
                 }
             }
-            warnings.add("affected: " + tests.size() + " clase(s) de test"
-                    + (tests.isEmpty() ? "" : " (" + String.join(", ", tests) + ")"));
+            if (tests.isEmpty()) {
+                warnings.add("affected: 0 clase(s) de test");
+            } else if (tests.size() <= 5) {
+                warnings.add("affected: " + tests.size() + " (" + String.join(", ", tests) + ")");
+            } else {
+                warnings.add("affected: " + tests.size() + " clases (p.ej. "
+                        + String.join(", ", tests.subList(0, 3)) + ", …)");
+            }
             if (selectors.isEmpty()) {
                 TestReport report = baseReport(runCount, target, className, method, javaHome, javaVersion, compileMs, 0);
                 report.ok = true;
@@ -501,21 +538,97 @@ public final class RunService {
         return new MethodTarget(t, null);
     }
 
-    /** FQCN del test: tal cual si existe; si es un nombre simple, se busca bajo src/test/java. */
-    private static String resolveClassName(ProjectState state, String className) throws FtException {
-        String rel = className.replace('.', '/') + ".java";
+    private static boolean isClassNameGlob(String classPart) {
+        return classPart != null && (classPart.contains("*") || classPart.contains("?"));
+    }
+
+    /**
+     * Expande {@code FtPrueba*} / {@code *Test} a FQCN bajo src/test/java (no usa Path con {@code *},
+     * que en Windows lanza InvalidPathException).
+     */
+    private static List<String> expandClassGlob(ProjectState state, String pattern) throws FtException {
         Path testRoot = Path.of(state.testSources);
-        Path cls = Path.of(state.testClasses).resolve(className.replace('.', '/') + ".class");
-        if (Files.isRegularFile(testRoot.resolve(rel)) || Files.isRegularFile(cls)) {
-            return className;
+        if (!Files.isDirectory(testRoot)) {
+            return List.of();
         }
-        String simple = className.contains(".")
-                ? className.substring(className.lastIndexOf('.') + 1)
-                : className;
+        String glob = pattern.contains("/") || pattern.contains(".")
+                ? pattern.replace('.', '/')
+                : pattern;
+        // Solo nombre simple: FtPrueba* → coincide contra el filename
+        boolean simpleOnly = !pattern.contains(".") && !pattern.contains("/") && !pattern.contains("$");
+        PathMatcher matcher = FileSystems.getDefault().getPathMatcher("glob:" + (simpleOnly ? pattern : glob));
+        List<String> out = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(testRoot)) {
+            walk.filter(p -> p.toString().endsWith(".java")).forEach(p -> {
+                String rel = testRoot.relativize(p).toString().replace('\\', '/');
+                String noExt = rel.substring(0, rel.length() - ".java".length());
+                String simple = noExt.substring(noExt.lastIndexOf('/') + 1);
+                boolean ok = simpleOnly
+                        ? matcher.matches(Path.of(simple))
+                        : matcher.matches(Path.of(noExt));
+                if (ok) {
+                    out.add(noExt.replace('/', '.'));
+                }
+            });
+        } catch (IOException e) {
+            throw new FtException("error expandiendo comodin `" + pattern + "`", e);
+        }
+        out.sort(String::compareTo);
+        return out;
+    }
+
+    /**
+     * {@code --select-method} con tipos si hace falta (parametrizados). Si no se puede
+     * desambiguar, cae a {@code --select-class} y lo anota en notes.
+     */
+    private static String resolveMethodSelector(
+            ProjectState state, String cls, String method, List<String> notes) throws FtException {
+        // Nombre binario: com.foo.Outer$Inner → com/foo/Outer$Inner.class
+        Path classFile = Path.of(state.testClasses).resolve(cls.replace('.', '/') + ".class");
+        if (Files.isRegularFile(classFile)) {
+            String unique = MethodSelector.selectMethod(classFile, cls, method);
+            if (unique != null) {
+                return "--select-method=" + unique;
+            }
+            notes.add("metodo `" + method + "` parametrizado/sobrecargado → se ejecuta la clase entera");
+            return "--select-class=" + cls;
+        }
+        return "--select-method=" + cls + "#" + method;
+    }
+
+    /**
+     * FQCN del test (binario con {@code $} si es anidada). Acepta {@code Outer.Inner} y
+     * {@code Outer$Inner}.
+     */
+    private static String resolveClassName(ProjectState state, String className) throws FtException {
+        try {
+            return resolveClassNameUnsafe(state, className);
+        } catch (InvalidPathException e) {
+            throw new FtException("nombre de clase invalido `" + className
+                    + "` (¿comodin? usa FtPrueba* entre comillas o paquete com.x.*): " + e.getMessage(), e);
+        }
+    }
+
+    private static String resolveClassNameUnsafe(ProjectState state, String className) throws FtException {
+        Path testRoot = Path.of(state.testSources);
+        Path testClasses = Path.of(state.testClasses);
+        // Normalizar: Outer.Inner → probar Outer$Inner
+        String binary = toBinaryNameCandidate(className);
+        if (existsTest(testRoot, testClasses, binary)) {
+            return binary;
+        }
+        // Probar variantes Outer.Inner / Outer$Inner
+        for (String cand : nestedCandidates(className)) {
+            if (existsTest(testRoot, testClasses, cand)) {
+                return cand;
+            }
+        }
+        int dot = Math.max(className.lastIndexOf('.'), className.lastIndexOf('$'));
+        final String simpleName = dot >= 0 ? className.substring(dot + 1) : className;
         List<String> matches = new ArrayList<>();
         if (Files.isDirectory(testRoot)) {
             try (Stream<Path> walk = Files.walk(testRoot)) {
-                walk.filter(p -> p.getFileName().toString().equals(simple + ".java"))
+                walk.filter(p -> p.getFileName().toString().equals(simpleName + ".java"))
                         .forEach(p -> {
                             String r = testRoot.relativize(p).toString().replace('\\', '/');
                             matches.add(r.substring(0, r.length() - ".java".length()).replace('/', '.'));
@@ -524,13 +637,67 @@ public final class RunService {
                 throw new FtException("error buscando test", e);
             }
         }
+        // Anidadas: buscar Outer$Simple.class si Outer.java existe
+        if (Files.isDirectory(testClasses)) {
+            try (Stream<Path> walk = Files.walk(testClasses)) {
+                final String suffix = "$" + simpleName + ".class";
+                walk.filter(p -> p.getFileName().toString().equals(simpleName + ".class")
+                                || p.getFileName().toString().endsWith(suffix))
+                        .forEach(p -> {
+                            String r = testClasses.relativize(p).toString().replace('\\', '/');
+                            String internal = r.substring(0, r.length() - ".class".length());
+                            String fq = internal.replace('/', '.');
+                            if (!matches.contains(fq) && existsTest(testRoot, testClasses, fq)) {
+                                matches.add(fq);
+                            }
+                        });
+            } catch (IOException e) {
+                throw new FtException("error buscando clase anidada", e);
+            }
+        }
         if (matches.size() == 1) {
             return matches.get(0);
         }
         if (matches.size() > 1) {
             throw new FtException("`" + className + "` es ambiguo; usa el nombre completo: " + String.join(", ", matches));
         }
-        throw new FtException("no se encontró el test `" + className + "` bajo " + state.testSources);
+        throw new FtException("no se encontró el test `" + className + "` bajo " + state.testSources
+                + " (anidadas: Outer$Inner o Outer.Inner; parametrizados: mejor la clase entera)");
+    }
+
+    private static String toBinaryNameCandidate(String className) {
+        // Si ya trae $, es nombre binario.
+        if (className.indexOf('$') >= 0) {
+            return className;
+        }
+        return className;
+    }
+
+    /** Variantes con {@code $} sustituyendo puntos finales (Outer.Inner → Outer$Inner). */
+    private static List<String> nestedCandidates(String className) {
+        List<String> out = new ArrayList<>();
+        if (className.indexOf('$') >= 0 || !className.contains(".")) {
+            return out;
+        }
+        char[] chars = className.toCharArray();
+        for (int i = chars.length - 1; i >= 0; i--) {
+            if (chars[i] == '.') {
+                chars[i] = '$';
+                out.add(new String(chars));
+            }
+        }
+        return out;
+    }
+
+    private static boolean existsTest(Path testRoot, Path testClasses, String binaryFqcn) {
+        String top = binaryFqcn;
+        int dollar = top.indexOf('$');
+        if (dollar >= 0) {
+            top = top.substring(0, dollar);
+        }
+        Path java = testRoot.resolve(top.replace('.', '/') + ".java");
+        Path cls = testClasses.resolve(binaryFqcn.replace('.', '/') + ".class");
+        return Files.isRegularFile(java) || Files.isRegularFile(cls);
     }
 
     private static final class Parsed {

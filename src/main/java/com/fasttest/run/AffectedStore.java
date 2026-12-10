@@ -82,11 +82,17 @@ final class AffectedStore {
                 }
             }
         }
+        Path testSrc = Path.of(state.testSources);
         List<String> out = new ArrayList<>();
         for (String t : tests) {
-            if (Files.isRegularFile(testOut.resolve(t + ".class"))) {
-                out.add(t.replace('/', '.'));
+            // Solo si sigue el .class y el .java (evita tests borrados que quedaron en affected.txt).
+            if (!Files.isRegularFile(testOut.resolve(t + ".class"))) {
+                continue;
             }
+            if (!Files.isRegularFile(testSrc.resolve(t + ".java"))) {
+                continue;
+            }
+            out.add(t.replace('/', '.'));
         }
         return out;
     }

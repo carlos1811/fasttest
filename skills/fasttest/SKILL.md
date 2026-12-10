@@ -30,8 +30,10 @@ Windows, si `java` &lt; 17 o no está en PATH:
 | Bash + `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar"` | El skill solo autoriza ese patrón |
 | `--project` absoluto siempre | En harness el cwd ≠ Maven; sin esto falla el init |
 | Nunca `cd` al proyecto ni `fasttest` a secas | No está en el PATH del plugin |
-| Método: `Clase::metodo` | `#` es comentario en shell; `::` no |
+| Método: `Clase::metodo` | `#` es comentario en shell; `::` no. Parametrizados/sobrecarga → clase entera |
 | Paquete: `"com.x.*"` entre comillas | Si no, el shell expande `*` |
+| Glob de clase: `"FtPrueba*"` | No uses Path con `*`; FastTest expande a FQCN |
+| Anidadas: `Outer$Inner` o `Outer.Inner` | Se resuelven al nombre binario |
 | Siempre `--json` | Claude lee `ok` / `failures` / `location` (JSON compacto; en OK sin `raw_summary`) |
 | No llames `init` a mano | `run` lo hace solo cuando hace falta |
 

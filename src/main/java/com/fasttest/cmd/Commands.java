@@ -258,7 +258,9 @@ public final class Commands {
                   fasttest run --affected --json
 
                 Método: preferir Clase::metodo (seguro en PowerShell/Bash). Clase#metodo solo entre comillas.
-                Paquete: siempre "paquete.*" entre comillas. Harness: --project con ruta absoluta.
+                  Parametrizados/sobrecarga: FastTest ejecuta la clase entera si no puede tipar el método.
+                Paquete: "paquete.*". Glob de clase: "FtPrueba*". Anidadas: Outer$Inner o Outer.Inner.
+                Harness: --project con ruta absoluta.
                 --affected: tests cambiados y los que usan clases main cambiadas desde el
                   último --affected en verde.
                 Multi-módulo: --project con el módulo; init usa la raíz del reactor (-pl -am).
