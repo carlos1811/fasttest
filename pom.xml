@@ -6,7 +6,7 @@
 
   <groupId>com.fasttest</groupId>
   <artifactId>fasttest</artifactId>
-  <version>0.2.6</version>
+  <version>0.2.7</version>
   <description>FastTest — ejecución rápida de tests Java/JUnit sin Maven en el ciclo (para Claude Code)</description>
 
   <properties>

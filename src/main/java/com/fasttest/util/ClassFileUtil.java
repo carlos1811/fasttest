@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -69,6 +70,62 @@ public final class ClassFileUtil {
                             return false;
                         }
                     });
+        }
+    }
+
+    /**
+     * Comprueba major sin recorrer todo el árbol si el stamp de {@code .fasttest} coincide.
+     * Stamp: {@code major|javaHome|release}.
+     */
+    public static boolean needsBytecodeWipe(
+            Path cache, Path mainOut, Path testOut, int expectedMajor, Path javaHome, Integer release)
+            throws IOException {
+        if (expectedMajor <= 0) {
+            return false;
+        }
+        Path stamp = cache.resolve("class-major.txt");
+        String want = expectedMajor + "|"
+                + PathsUtil.pathForTools(javaHome) + "|"
+                + (release == null ? "" : release);
+        if (Files.isRegularFile(stamp)) {
+            try {
+                String got = Files.readString(stamp).trim();
+                if (want.equals(got)) {
+                    // Confianza en stamp; muestra rápida de un .class por si alguien tocó target a mano.
+                    return sampleMismatch(mainOut, expectedMajor) || sampleMismatch(testOut, expectedMajor);
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        return hasMismatchedBytecode(mainOut, expectedMajor) || hasMismatchedBytecode(testOut, expectedMajor);
+    }
+
+    public static void writeClassMajorStamp(
+            Path cache, int expectedMajor, Path javaHome, Integer release) {
+        if (expectedMajor <= 0) {
+            return;
+        }
+        try {
+            Files.createDirectories(cache);
+            String want = expectedMajor + "|"
+                    + PathsUtil.pathForTools(javaHome) + "|"
+                    + (release == null ? "" : release);
+            Files.writeString(cache.resolve("class-major.txt"), want);
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static boolean sampleMismatch(Path classesRoot, int expectedMajor) throws IOException {
+        if (!Files.isDirectory(classesRoot)) {
+            return false;
+        }
+        try (Stream<Path> walk = Files.walk(classesRoot)) {
+            Optional<Path> one = walk.filter(p -> p.toString().endsWith(".class")).findFirst();
+            if (one.isEmpty()) {
+                return false;
+            }
+            int maj = readClassMajor(one.get());
+            return maj > 0 && maj != expectedMajor;
         }
     }
 

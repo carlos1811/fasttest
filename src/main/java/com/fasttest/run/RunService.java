@@ -126,6 +126,9 @@ public final class RunService {
             className = cls;
         }
         String target = targets.isEmpty() ? "--affected" : String.join(" ", targets);
+        boolean packageSelect = selectors.stream().anyMatch(s -> s.startsWith("--select-package="));
+        // Purga de .class huérfanos solo si puede ejecutarse código sin fuente (--affected / paquete).
+        boolean purgeOrphans = affected || packageSelect;
 
         // JDK del proyecto (.fasttest/project.json de init), no el JAVA_HOME de Claude
         Path javaHome = resolveProjectJavaHome(state);
@@ -133,7 +136,8 @@ public final class RunService {
 
         long t0 = System.currentTimeMillis();
         CompileService.CompileResult cre =
-                CompileService.compileDirty(state, javaHome, remainingMs(deadline), classes);
+                CompileService.compileDirty(
+                        state, javaHome, remainingMs(deadline), classes, purgeOrphans);
         long compileMs = System.currentTimeMillis() - t0;
 
         List<String> warnings = new ArrayList<>();

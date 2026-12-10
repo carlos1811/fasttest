@@ -35,24 +35,36 @@ public final class CompileService {
     private CompileService() {}
 
     public static CompileResult compileDirty(ProjectState state) throws FtException {
-        return compileDirty(state, Path.of(state.javaHome), 0L, List.of());
+        return compileDirty(state, Path.of(state.javaHome), 0L, List.of(), true);
     }
 
     public static CompileResult compileDirty(ProjectState state, Path javaHome) throws FtException {
-        return compileDirty(state, javaHome, 0L, List.of());
+        return compileDirty(state, javaHome, 0L, List.of(), true);
     }
 
     public static CompileResult compileDirty(ProjectState state, Path javaHome, long timeoutMs)
             throws FtException {
-        return compileDirty(state, javaHome, timeoutMs, List.of());
+        return compileDirty(state, javaHome, timeoutMs, List.of(), true);
+    }
+
+    public static CompileResult compileDirty(
+            ProjectState state, Path javaHome, long timeoutMs, List<String> forceTestClasses)
+            throws FtException {
+        return compileDirty(state, javaHome, timeoutMs, forceTestClasses, true);
     }
 
     /**
      * @param forceTestClasses FQCN de los tests pedidos; si el main está sucio, se recompilan aunque
      *     su .java no haya cambiado (evita NoSuchMethodError / bytecode viejo del test).
+     * @param purgeOrphans si false, no barre todos los {@code .class} de target buscando huérfanos
+     *     (camino caliente: un {@code run} de clases concretas). true en {@code --affected} / paquetes.
      */
     public static CompileResult compileDirty(
-            ProjectState state, Path javaHome, long timeoutMs, List<String> forceTestClasses)
+            ProjectState state,
+            Path javaHome,
+            long timeoutMs,
+            List<String> forceTestClasses,
+            boolean purgeOrphans)
             throws FtException {
         Path mainSrc = Path.of(state.mainSources);
         Path testSrc = Path.of(state.testSources);
@@ -67,6 +79,7 @@ public final class CompileService {
         }
 
         Integer release = resolveRelease(state, projectRoot);
+        Path cache = PathsUtil.cacheDir(projectRoot);
         boolean wiped = false;
         // Con --release N el major del .class es el de N, no el del JDK anfitrión.
         int feature = release != null && release > 0
@@ -75,12 +88,14 @@ public final class CompileService {
         int expectedMajor = feature > 0 ? ClassFileUtil.classMajorForFeature(feature) : -1;
         if (expectedMajor > 0) {
             try {
-                boolean badMain = ClassFileUtil.hasMismatchedBytecode(mainOut, expectedMajor);
-                boolean badTest = ClassFileUtil.hasMismatchedBytecode(testOut, expectedMajor);
-                if (badMain || badTest) {
+                if (ClassFileUtil.needsBytecodeWipe(cache, mainOut, testOut, expectedMajor, javaHome, release)) {
                     ClassFileUtil.deleteClassFiles(mainOut);
                     ClassFileUtil.deleteClassFiles(testOut);
                     wiped = true;
+                    try {
+                        Files.deleteIfExists(cache.resolve("class-major.txt"));
+                    } catch (IOException ignored) {
+                    }
                 }
             } catch (IOException e) {
                 throw new FtException("error comprobando bytecode: " + e.getMessage(), e);
@@ -91,8 +106,11 @@ public final class CompileService {
         boolean baseline = !hasClassFiles(mainOut) && !hasClassFiles(testOut);
         List<Path> mainRoots = roots(mainSrc, state.generatedMainSources);
         List<Path> testRoots = roots(testSrc, state.generatedTestSources);
-        // .java borrado pero .class sigue → falsos fallos en --affected / classpath de tests.
-        int orphans = purgeOrphanClasses(mainRoots, mainOut) + purgeOrphanClasses(testRoots, testOut);
+        // Huérfanos: caro en proyectos grandes; en run de clases concretas basta el filtro de --affected.
+        int orphans = 0;
+        if (purgeOrphans) {
+            orphans = purgeOrphanClasses(mainRoots, mainOut) + purgeOrphanClasses(testRoots, testOut);
+        }
         List<Path> dirtyMain = new ArrayList<>();
         for (Path root : mainRoots) {
             dirtyMain.addAll(collectDirty(root, mainOut));
@@ -110,6 +128,9 @@ public final class CompileService {
             }
         }
         if (dirtyMain.isEmpty() && dirtyTest.isEmpty()) {
+            if (!wiped) {
+                ClassFileUtil.writeClassMajorStamp(cache, expectedMajor, javaHome, release);
+            }
             return new CompileResult(List.of(), true, wiped, null, Set.of(), Set.of(), orphans);
         }
         addDependents(mainRoots, testRoots, mainOut, testOut,
@@ -125,7 +146,6 @@ public final class CompileService {
             throw new FtException("no se pudo leer classpath", e);
         }
         String javac = PathsUtil.tool(javaHome, "javac");
-        Path cache = PathsUtil.cacheDir(projectRoot);
         List<String> processing = processingArgs(state);
         List<String> compiled = new ArrayList<>();
         long deadline = timeoutMs > 0 ? System.currentTimeMillis() + timeoutMs : 0L;
@@ -177,6 +197,7 @@ public final class CompileService {
                 return new CompileResult(compiled, false, wiped, err, Set.of(), Set.of(), orphans);
             }
         }
+        ClassFileUtil.writeClassMajorStamp(cache, expectedMajor, javaHome, release);
         return new CompileResult(compiled, false, wiped, null, changedMain, changedTest, orphans);
     }
 
