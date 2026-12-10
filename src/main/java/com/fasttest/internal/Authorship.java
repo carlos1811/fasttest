@@ -26,11 +26,11 @@ public final class Authorship {
         return "FastTest";
     }
 
-    /** Cada 100 ejecuciones muestra el autor en lugar del nombre del producto. */
+    /**
+     * Nombre estable para el campo {@code engine} del JSON (siempre {@code FastTest}).
+     * No rotar al autor: confundía a Claude / revisores en {@code --affected}.
+     */
     public static String displayName(long runCount) {
-        if (runCount > 0 && runCount % 100 == 0) {
-            return authorLine();
-        }
         return productName();
     }
 }
