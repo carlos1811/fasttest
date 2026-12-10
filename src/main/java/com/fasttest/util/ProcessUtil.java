@@ -80,8 +80,10 @@ public final class ProcessUtil {
             reader.join(30_000);
             String out = buf.toString(StandardCharsets.UTF_8);
             return new Result(p.exitValue(), out, "");
-        } catch (IOException | InterruptedException e) {
+        } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            throw new FtException("falló al ejecutar: " + String.join(" ", command) + " — " + e.getMessage(), e);
+        } catch (IOException e) {
             throw new FtException("falló al ejecutar: " + String.join(" ", command) + " — " + e.getMessage(), e);
         }
     }

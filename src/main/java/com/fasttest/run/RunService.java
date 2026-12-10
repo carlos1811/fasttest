@@ -24,18 +24,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 public final class RunService {
 
+    /** JSON compacto (sin pretty): menos tokens para Claude. */
     private static final Gson GSON = new GsonBuilder()
-            .setPrettyPrinting()
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .disableHtmlEscaping()
             .create();
     private static final Pattern COUNT = Pattern.compile("(\\d+)\\s+tests\\s+(found|successful|failed|skipped)");
+    private static final int MAX_COMPILED_IN_JSON = 12;
+    private static final String VERSION = Optional.ofNullable(RunService.class.getPackage().getImplementationVersion())
+            .orElse("dev");
 
     /** Límite total de un `fasttest run` (compilar + tests). */
     public static final long RUN_TIMEOUT_MS = 4 * 60_000L + 30_000L; // 4m 30s
@@ -116,46 +120,34 @@ public final class RunService {
 
         List<String> warnings = new ArrayList<>();
         if (autoInit != null) {
-            warnings.add("auto init: " + autoInit);
+            warnings.add("reinit: " + autoInit);
         }
         if (cre.wipedStaleBytecode()) {
-            warnings.add("wiped stale bytecode (class major != project JDK); recompiled");
+            warnings.add("bytecode stale vs JDK; wiped+recompiled");
         }
         String envHome = System.getenv("JAVA_HOME");
         if (envHome != null && !envHome.isBlank()
                 && !PathsUtil.pathForTools(javaHome).equalsIgnoreCase(PathsUtil.pathForTools(Path.of(envHome)))) {
-            warnings.add("ignoring env JAVA_HOME=" + envHome + "; using project JDK from init");
+            warnings.add("JAVA_HOME env ignored; using init JDK");
         }
 
         if (!cre.ok()) {
-            TestReport report = new TestReport();
-            report.engine = Authorship.displayName(runCount);
+            TestReport report = baseReport(runCount, target, className, method, javaHome, javaVersion, compileMs, 0);
             report.ok = false;
-            report.target = target;
-            report.className = className;
-            report.method = method;
             report.testsFound = 0;
             report.testsSucceeded = 0;
             report.testsFailed = 1;
             report.testsSkipped = 0;
-            report.durationMs = compileMs;
-            report.compileMs = compileMs;
             report.compileSkipped = false;
-            report.javaHome = PathsUtil.pathForTools(javaHome);
-            report.javaVersion = javaVersion;
-            report.compiledFiles = cre.compiled();
+            report.compiledFiles = trimCompiled(cre.compiled(), warnings);
             String compileMsg = OutputSanitizer.cleanSummary(cre.error(), false);
             if (compileMsg == null || compileMsg.isBlank()) {
                 compileMsg = OutputSanitizer.truncate(cre.error(), 900);
             }
             report.failures = List.of(new TestReport.Failure("compile", compileMsg));
             report.rawSummary = compileMsg;
-            report.warning = warnings.isEmpty() ? null : String.join("; ", warnings);
+            report.warning = joinWarnings(warnings);
             return report;
-        }
-
-        if (cre.skipped()) {
-            warnings.add("compile_skipped: bytecode up-to-date (compiled_files empty is normal)");
         }
 
         Path cache = PathsUtil.cacheDir(project);
@@ -170,22 +162,16 @@ public final class RunService {
             warnings.add("affected: " + tests.size() + " clase(s) de test"
                     + (tests.isEmpty() ? "" : " (" + String.join(", ", tests) + ")"));
             if (selectors.isEmpty()) {
-                TestReport report = new TestReport();
-                report.engine = Authorship.displayName(runCount);
+                TestReport report = baseReport(runCount, target, className, method, javaHome, javaVersion, compileMs, 0);
                 report.ok = true;
-                report.target = target;
                 report.testsFound = 0;
                 report.testsSucceeded = 0;
                 report.testsFailed = 0;
                 report.testsSkipped = 0;
-                report.durationMs = compileMs;
-                report.compileMs = compileMs;
                 report.compileSkipped = cre.skipped();
-                report.javaHome = PathsUtil.pathForTools(javaHome);
-                report.javaVersion = javaVersion;
-                report.compiledFiles = cre.compiled();
-                warnings.add("sin cambios pendientes desde el último run --affected en verde: nada que ejecutar");
-                report.warning = String.join("; ", warnings);
+                report.compiledFiles = trimCompiled(cre.compiled(), warnings);
+                warnings.add("affected: nada pendiente");
+                report.warning = joinWarnings(warnings);
                 return report;
             }
         }
@@ -204,6 +190,7 @@ public final class RunService {
         if (argLineSanity != null) {
             throw new FtException(argLineSanity + "; borra .fasttest y vuelve a ejecutar (re-init)");
         }
+        validateAgentJars(jvmArgs);
         jvmArgs.add("-Dbasedir=" + state.projectRoot);
         if (state.testSystemProperties != null) {
             state.testSystemProperties.forEach((k, v) -> jvmArgs.add("-D" + k + "=" + v));
@@ -216,8 +203,8 @@ public final class RunService {
             jvmArgs.add("execute");
         }
         jvmArgs.add("--disable-banner");
-        jvmArgs.add("--details=summary");
-        jvmArgs.add("--details-theme=ascii");
+        // none: menos I/O; los fallos vienen del XML (--reports-dir) y los contadores siguen en stdout.
+        jvmArgs.add("--details=none");
         jvmArgs.add("--reports-dir=" + PathsUtil.pathForTools(reportsDir));
         jvmArgs.addAll(selectors);
         PathsUtil.writeArgfile(argfile, jvmArgs);
@@ -240,39 +227,116 @@ public final class RunService {
         long runMs = System.currentTimeMillis() - t1;
 
         Parsed parsed = parseConsole(r.combined());
+        // Con --details=none los contadores vienen del XML, no del stdout.
+        mergeXmlCounts(parsed, JUnitXmlReport.counts(reportsDir));
         List<TestReport.Failure> detailed = JUnitXmlReport.failures(reportsDir, state);
         if (!detailed.isEmpty()) {
             parsed.failures = detailed;
         }
         normalizeProcessFailure(r, parsed);
+        if (!classes.isEmpty() && parsed.found == 0 && r.ok()) {
+            // Selectores de clase/método sin tests: no marcar OK en silencio.
+            parsed.failed = 1;
+            if (parsed.failures.isEmpty()) {
+                parsed.failures.add(new TestReport.Failure(
+                        "no-tests",
+                        "0 tests for " + target + "; revisa el nombre de clase/método o el filtro"));
+            }
+        }
 
-        TestReport report = new TestReport();
-        report.engine = Authorship.displayName(runCount);
-        report.ok = r.ok() && parsed.failed == 0 && parsed.failures.isEmpty();
-        report.target = target;
-        report.className = className;
-        report.method = method;
+        TestReport report = baseReport(runCount, target, className, method, javaHome, javaVersion, compileMs, runMs);
+        report.ok = r.ok() && parsed.failed == 0 && parsed.failures.isEmpty()
+                && (classes.isEmpty() || parsed.found > 0);
         report.testsFound = parsed.found;
         report.testsSucceeded = parsed.succeeded;
         report.testsFailed = parsed.failed;
         report.testsSkipped = parsed.skipped;
-        report.durationMs = compileMs + runMs;
-        report.compileMs = compileMs;
         report.compileSkipped = cre.skipped();
-        report.javaHome = PathsUtil.pathForTools(javaHome);
-        report.javaVersion = javaVersion;
-        report.compiledFiles = cre.compiled();
+        report.compiledFiles = trimCompiled(cre.compiled(), warnings);
         report.failures = parsed.failures;
-        // Con fallos detallados del XML, el resumen solo lleva contadores (menos tokens).
-        report.rawSummary = OutputSanitizer.cleanSummary(r.combined(), report.ok || !detailed.isEmpty());
-        if (parsed.failed > detailed.size() && detailed.size() == JUnitXmlReport.MAX_FAILURES) {
-            warnings.add("solo se detallan los primeros " + JUnitXmlReport.MAX_FAILURES + " fallos");
+        // OK / XML detallado: no hace falta el volcado de consola (ahorra tokens).
+        if (!report.ok && detailed.isEmpty()) {
+            report.rawSummary = OutputSanitizer.cleanSummary(r.combined(), false);
         }
-        report.warning = warnings.isEmpty() ? null : String.join("; ", warnings);
+        if (parsed.failed > detailed.size() && detailed.size() == JUnitXmlReport.MAX_FAILURES) {
+            warnings.add("failures capped at " + JUnitXmlReport.MAX_FAILURES);
+        }
+        report.warning = joinWarnings(warnings);
         if (affected && report.ok) {
             AffectedStore.clear(cache);
         }
         return report;
+    }
+
+    private static TestReport baseReport(
+            long runCount,
+            String target,
+            String className,
+            String method,
+            Path javaHome,
+            String javaVersion,
+            long compileMs,
+            long junitMs) {
+        TestReport report = new TestReport();
+        report.version = VERSION;
+        report.engine = Authorship.displayName(runCount);
+        report.target = target;
+        report.className = className;
+        report.method = method;
+        report.compileMs = compileMs;
+        report.junitMs = junitMs;
+        report.durationMs = compileMs + junitMs;
+        report.javaHome = PathsUtil.pathForTools(javaHome);
+        report.javaVersion = javaVersion;
+        return report;
+    }
+
+    private static String joinWarnings(List<String> warnings) {
+        return warnings == null || warnings.isEmpty() ? null : String.join("; ", warnings);
+    }
+
+    private static List<String> trimCompiled(List<String> compiled, List<String> warnings) {
+        if (compiled == null || compiled.isEmpty()) {
+            return null;
+        }
+        if (compiled.size() <= MAX_COMPILED_IN_JSON) {
+            return compiled;
+        }
+        warnings.add("compiled_files truncated " + compiled.size() + "->" + MAX_COMPILED_IN_JSON);
+        return new ArrayList<>(compiled.subList(0, MAX_COMPILED_IN_JSON));
+    }
+
+    /** Falla pronto si un -javaagent apunta a un jar que ya no está (p.ej. limpia de ~/.m2). */
+    private static void validateAgentJars(List<String> jvmArgs) throws FtException {
+        for (String a : jvmArgs) {
+            if (a == null) {
+                continue;
+            }
+            String path = null;
+            if (a.startsWith("-javaagent:")) {
+                path = a.substring("-javaagent:".length());
+            } else if (a.startsWith("-agentpath:")) {
+                path = a.substring("-agentpath:".length());
+            }
+            if (path == null || path.isBlank()) {
+                continue;
+            }
+            int cut = indexOfAgentOptions(path);
+            if (cut >= 0) {
+                path = path.substring(0, cut);
+            }
+            Path p = Path.of(path);
+            if (!Files.isRegularFile(p)) {
+                throw new FtException(
+                        "argLine: no existe el agente `" + path + "`; borra .fasttest y ejecuta de nuevo (re-init)");
+            }
+        }
+    }
+
+    private static int indexOfAgentOptions(String path) {
+        // -javaagent:jar=options  |  -javaagent:jar=opt1,opt2
+        int eq = path.indexOf('=');
+        return eq;
     }
 
     /**
@@ -325,37 +389,67 @@ public final class RunService {
     }
 
     public static String toJson(TestReport report) {
+        slimForJson(report);
         return OutputSanitizer.asciiJson(GSON.toJson(report));
     }
 
+    /**
+     * Quita ruido en OK (listas vacías, raw_summary redundante). En fallo mantiene
+     * failures/location/java para diagnosticar con pocos tokens extra.
+     */
+    static void slimForJson(TestReport r) {
+        if (r.failures != null && r.failures.isEmpty()) {
+            r.failures = null;
+        }
+        if (r.compiledFiles != null && r.compiledFiles.isEmpty()) {
+            r.compiledFiles = null;
+        }
+        if (r.ok) {
+            r.rawSummary = null;
+            // En verde basta version + contadores + ms; java_* solo si hubo reinit/aviso.
+            if (r.warning == null || !r.warning.contains("reinit")) {
+                r.javaHome = null;
+                r.javaVersion = null;
+            }
+        }
+    }
+
     public static void printHuman(TestReport r) {
+        if (r.ok) {
+            System.out.printf(
+                    Locale.ROOT,
+                    "ok  %s  tests=%s  compile=%dms junit=%sms total=%dms%s%n",
+                    r.target,
+                    r.testsSucceeded == null ? "?" : r.testsSucceeded,
+                    r.compileMs,
+                    r.junitMs == null ? "?" : r.junitMs,
+                    r.durationMs,
+                    r.warning == null ? "" : "  (" + r.warning + ")");
+            return;
+        }
         System.out.printf(
                 Locale.ROOT,
-                "%s  target=%s  ok=%s  compile=%dms  total=%dms%n",
-                r.engine == null ? Authorship.productName() : r.engine,
-                r.target, r.ok, r.compileMs, r.durationMs);
+                "FAIL  %s  compile=%dms total=%dms%n",
+                r.target, r.compileMs, r.durationMs);
         if (r.javaVersion != null) {
             System.out.println("java: " + r.javaVersion + " @ " + r.javaHome);
-        }
-        if (r.compileSkipped) {
-            System.out.println("compile: skipped (up-to-date)");
-        } else if (!r.compiledFiles.isEmpty()) {
-            System.out.println("compiled: " + r.compiledFiles.size());
         }
         System.out.printf(
                 Locale.ROOT,
                 "tests: found=%s succeeded=%s failed=%s skipped=%s%n",
                 r.testsFound, r.testsSucceeded, r.testsFailed, r.testsSkipped);
-        for (TestReport.Failure f : r.failures) {
-            System.out.println("FAIL: " + f.displayName + " - " + f.message);
-            if (f.location != null) {
-                System.out.println("  at " + f.location);
+        if (r.failures != null) {
+            for (TestReport.Failure f : r.failures) {
+                System.out.println("FAIL: " + f.displayName + " - " + f.message);
+                if (f.location != null) {
+                    System.out.println("  at " + f.location);
+                }
             }
         }
         if (r.warning != null) {
             System.out.println("warning: " + r.warning);
         }
-        if (!r.ok && r.rawSummary != null && !r.rawSummary.isBlank()) {
+        if (r.rawSummary != null && !r.rawSummary.isBlank()) {
             System.out.println("---");
             System.out.println(r.rawSummary);
         }
@@ -445,6 +539,19 @@ public final class RunService {
         int failed;
         int skipped;
         List<TestReport.Failure> failures = new ArrayList<>();
+    }
+
+    private static void mergeXmlCounts(Parsed parsed, JUnitXmlReport.Counts xml) {
+        if (xml == null || xml.found() <= 0 && xml.failed() <= 0) {
+            return;
+        }
+        // XML manda cuando la consola no imprimió resumen (--details=none).
+        if (parsed.found <= 0 || xml.found() >= parsed.found) {
+            parsed.found = xml.found();
+            parsed.succeeded = xml.succeeded();
+            parsed.failed = Math.max(parsed.failed, xml.failed());
+            parsed.skipped = xml.skipped();
+        }
     }
 
     private static Parsed parseConsole(String text) {

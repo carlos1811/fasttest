@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class TestReport {
+    /** Versión de FastTest (p.ej. 0.2.3); útil en JSON corto para Claude. */
+    public String version;
     public String engine;
     public boolean ok;
     public String target;
@@ -15,6 +17,8 @@ public final class TestReport {
     public Integer testsSkipped;
     public long durationMs;
     public long compileMs;
+    /** Tiempo de la JVM de tests (duration_ms - compile_ms). */
+    public Long junitMs;
     public boolean compileSkipped;
     public String javaHome;
     public String javaVersion;

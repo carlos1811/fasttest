@@ -32,7 +32,7 @@ Windows, si `java` &lt; 17 o no está en PATH:
 | Nunca `cd` al proyecto ni `fasttest` a secas | No está en el PATH del plugin |
 | Método: `Clase::metodo` | `#` es comentario en shell; `::` no |
 | Paquete: `"com.x.*"` entre comillas | Si no, el shell expande `*` |
-| Siempre `--json` | Claude lee `ok` / `failures` / `location` |
+| Siempre `--json` | Claude lee `ok` / `failures` / `location` (JSON compacto; en OK sin `raw_summary`) |
 | No llames `init` a mano | `run` lo hace solo cuando hace falta |
 
 Diagnóstico:  
@@ -46,6 +46,7 @@ Diagnóstico:
    - test: ve a `location` (`src/test/java/…:línea`)
    - `compile`: error de javac
    - `fasttest` / `junit-console`: arregla pom/args/entorno; **no** repitas el mismo comando en bucle
+   - Mira también `warning` (`reinit: …`) y `version`
 4. Corrige y repite.
 5. Al cerrar la tarea:  
    `java -jar "${CLAUDE_PLUGIN_ROOT}/dist/fasttest.jar" run --affected --project "D:/ruta" --json`  

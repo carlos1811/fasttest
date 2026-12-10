@@ -22,7 +22,7 @@ import java.util.Optional;
 
 public final class Commands {
 
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     static final String VERSION = Optional.ofNullable(Commands.class.getPackage().getImplementationVersion())
             .orElse("dev");
 
@@ -86,7 +86,14 @@ public final class Commands {
         System.out.println("  maven_repo: " + s.mavenRepo());
         System.out.println("  junit_console: " + s.junitConsole());
         if (!s.testJvmArgs().isEmpty()) {
-            System.out.println("  surefire_argLine: " + String.join(" ", s.testJvmArgs()));
+            List<String> jvmArgs = s.testJvmArgs();
+            String joined = String.join(" ", jvmArgs);
+            if (joined.length() > 160) {
+                System.out.println("  surefire_argLine: " + jvmArgs.size() + " args ("
+                        + joined.substring(0, 120) + "…)");
+            } else {
+                System.out.println("  surefire_argLine: " + joined);
+            }
         }
         for (String p : s.annotationProcessors()) {
             System.out.println("  annotation_processor: " + p);
@@ -138,6 +145,7 @@ public final class Commands {
             }
             // Con --json el error de herramienta también debe ser JSON, para que Claude lo lea.
             report = new TestReport();
+            report.version = VERSION;
             report.engine = Authorship.productName();
             report.ok = false;
             report.target = target;

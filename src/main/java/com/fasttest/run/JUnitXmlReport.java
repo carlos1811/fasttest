@@ -25,7 +25,61 @@ final class JUnitXmlReport {
     private static final int MAX_TRACE_LINES = 10;
     private static final Pattern FRAME = Pattern.compile("^at\\s+([\\w$.]+)\\.[\\w$<>]+\\(([^:)]+):(\\d+)\\)");
 
+    record Counts(int found, int succeeded, int failed, int skipped) {}
+
     private JUnitXmlReport() {}
+
+    /**
+     * Contadores desde {@code TEST-*.xml}. Con {@code --details=none} la consola no imprime el
+     * resumen; el XML sí. Suma engines (Jupiter/Vintage/Suite) sin duplicar casos.
+     */
+    static Counts counts(Path reportsDir) {
+        int tests = 0;
+        int failures = 0;
+        int errors = 0;
+        int skipped = 0;
+        if (!Files.isDirectory(reportsDir)) {
+            return new Counts(0, 0, 0, 0);
+        }
+        List<Path> files;
+        try (Stream<Path> s = Files.list(reportsDir)) {
+            files = s.filter(p -> {
+                String n = p.getFileName().toString();
+                return n.startsWith("TEST-") && n.endsWith(".xml");
+            }).toList();
+        } catch (IOException e) {
+            return new Counts(0, 0, 0, 0);
+        }
+        for (Path f : files) {
+            Document doc = parse(f);
+            if (doc == null) {
+                continue;
+            }
+            NodeList suites = doc.getElementsByTagName("testsuite");
+            for (int i = 0; i < suites.getLength(); i++) {
+                Element suite = (Element) suites.item(i);
+                tests += attrInt(suite, "tests");
+                failures += attrInt(suite, "failures");
+                errors += attrInt(suite, "errors");
+                skipped += attrInt(suite, "skipped");
+            }
+        }
+        int failed = failures + errors;
+        int succeeded = Math.max(0, tests - failed - skipped);
+        return new Counts(tests, succeeded, failed, skipped);
+    }
+
+    private static int attrInt(Element e, String name) {
+        String v = e.getAttribute(name);
+        if (v == null || v.isBlank()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(v.trim());
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
 
     /** Lista vacía si no hay informe o no contiene fallos. */
     static List<TestReport.Failure> failures(Path reportsDir, ProjectState state) {
